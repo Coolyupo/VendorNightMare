@@ -1,0 +1,54 @@
+# Unified Phase 0 MVP Helm values (C6).
+# Per-component template directories are owned independently:
+#   templates/common/     -> task-001 (Foundation)
+#   templates/controller/ -> task-006 (Platform Controller & Admission Policies)
+#   templates/apiserver/  -> task-002 (Rust Aggregated API Server)
+#   templates/gateway/    -> task-003 (Auth & Impersonating Gateway)
+#   templates/catalog/    -> task-005 (Service Catalog RBAC)
+#   templates/preflight/  -> task-007 (Aggregation Layer Preflight)
+
+namespaces:
+  system: platform-system
+  credentials: akuma-credentials
+  create: true
+
+identity:
+  adminGroup: akuma:admins
+
+tls:
+  # Self-built CA bootstrapper (no cert-manager required in Phase 0 MVP).
+  caSecretName: akuma-ca
+  caLifetimeDays: 3650
+  leafLifetimeDays: 90
+  leafRenewalWindowDays: 30
+
+controller:
+  enabled: true
+  replicas: 1
+  image:
+    repository: akuma/platform-controller
+    tag: dev
+    pullPolicy: IfNotPresent
+
+apiserver:
+  enabled: true
+  replicas: 1
+  image:
+    repository: akuma/platform-apiserver
+    tag: dev
+    pullPolicy: IfNotPresent
+  servicePort: 443
+  targetPort: 8443
+  healthPort: 8081
+
+gateway:
+  enabled: true
+  replicas: 1
+  image:
+    repository: akuma/platform-gateway
+    tag: dev
+    pullPolicy: IfNotPresent
+  servicePort: 8080
+  allowedOrigins:
+    - "http://localhost:5173"
+    - "http://localhost:8080"

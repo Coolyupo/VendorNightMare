@@ -1,0 +1,23 @@
+# Rust build outputs
+/target/
+**/target/
+
+# Frontend build & dependencies
+web/node_modules/
+web/dist/
+web/.vite/
+
+# Local secrets & environment files
+.env
+.env.*
+*.pem
+*.key
+*.crt
+kubeconfig*
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

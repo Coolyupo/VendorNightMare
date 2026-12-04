@@ -1,0 +1,7 @@
+apiVersion: v2
+name: platform-suite
+description: Akuma Custom Kubernetes Management Suite (Phase 0 MVP / Stage 1)
+type: application
+version: 0.1.0
+appVersion: "0.1.0-alpha.1"
+kubeVersion: ">=1.37.0-0"

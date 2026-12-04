@@ -1,0 +1,46 @@
+# Development fixture seeding Tenant `team-a` and local user `alice` (C1, C2, C3).
+# Password hash Secret for `alice` is provisioned via `platform-apiserver` (`passwordchanges`)
+# or `dev-setup.sh` so no plaintext/static credential Secrets are committed here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  labels:
+    tenancy.akuma.io/tenant: team-a
+---
+apiVersion: tenancy.akuma.io/v1alpha1
+kind: Tenant
+metadata:
+  name: team-a
+spec:
+  displayName: Team A
+  description: Development test tenant
+  podSecurityLevel: baseline
+  networkIsolation: true
+  admins:
+    - kind: User
+      name: admin
+  members:
+    - kind: Group
+      name: team-a-dev
+---
+apiVersion: iam.akuma.io/v1alpha1
+kind: Group
+metadata:
+  name: team-a-dev
+spec:
+  displayName: Team A Developers
+  members:
+    - alice
+---
+apiVersion: iam.akuma.io/v1alpha1
+kind: User
+metadata:
+  name: alice
+spec:
+  displayName: Alice Dev
+  email: alice@example.com
+  disabled: false
+  credentialSecretRef:
+    namespace: akuma-credentials
+    name: user-alice

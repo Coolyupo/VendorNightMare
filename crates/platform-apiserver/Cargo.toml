@@ -1,0 +1,16 @@
+[package]
+name = "platform-apiserver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+platform-api-types.workspace = true
+platform-common.workspace = true
+axum.workspace = true
+tokio-rustls.workspace = true
+tower.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+anyhow.workspace = true
