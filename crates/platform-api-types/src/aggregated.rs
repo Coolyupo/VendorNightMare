@@ -1,6 +1,8 @@
 //! Wire schemas for the custom Aggregated APIs (`*.api.akuma.io/v1alpha1`, C4 & D3).
 //! Shared between `platform-apiserver` (`task-002`) and OpenAPI generation for `web/` (`task-004`).
 
+use std::fmt;
+
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -62,7 +64,7 @@ pub struct PasswordChange {
     pub spec: PasswordChangeSpec,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PasswordChangeSpec {
     pub username: String,
@@ -70,4 +72,17 @@ pub struct PasswordChangeSpec {
     /// Required for self-service password change; optional for IAM administrators.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_password: Option<String>,
+}
+
+impl fmt::Debug for PasswordChangeSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasswordChangeSpec")
+            .field("username", &self.username)
+            .field("new_password", &"<redacted>")
+            .field(
+                "current_password",
+                &self.current_password.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }

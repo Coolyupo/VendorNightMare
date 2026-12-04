@@ -40,7 +40,8 @@ pub struct CatalogSourceSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_secret_ref: Option<SecretReference>,
     #[serde(default = "default_sync_interval")]
-    pub sync_interval_seconds: u64,
+    #[schemars(range(min = 30))]
+    pub sync_interval_seconds: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -49,7 +50,8 @@ pub struct CatalogSourceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_sync_time: Option<String>,
     #[serde(default)]
-    pub template_count: u32,
+    #[schemars(range(min = 0))]
+    pub template_count: i32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<Condition>,
 }
@@ -149,7 +151,7 @@ pub struct CatalogReleaseStatus {
     pub conditions: Vec<Condition>,
 }
 
-fn default_sync_interval() -> u64 {
+fn default_sync_interval() -> i64 {
     300
 }
 

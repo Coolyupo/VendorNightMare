@@ -35,6 +35,7 @@ spec:
             properties:
               expiresAt:
                 description: RFC 3339 UTC timestamp when this session expires.
+                format: date-time
                 type: string
               username:
                 type: string

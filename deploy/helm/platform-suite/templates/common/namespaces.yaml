@@ -1,20 +1,20 @@
-{{- if .Values.namespaces.create }}
+{{- if ne .Release.Namespace "platform-system" }}
+{{- fail (printf "platform-suite must be installed in the 'platform-system' namespace (got '%s'). Run: helm install <release> ./deploy/helm/platform-suite -n platform-system --create-namespace" .Release.Namespace) }}
+{{- end }}
+# Note (M2): `platform-system` itself is NOT templated by this chart; create it via
+# `helm install ... -n platform-system --create-namespace`. `platform-controller` (task-006)
+# reconciles Pod Security `restricted` labels onto `platform-system` on startup.
+#
+# `akuma-credentials` is annotated with `helm.sh/resource-policy: keep` so `helm uninstall`
+# never destroys user password hashes.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: {{ .Values.namespaces.system }}
-  labels:
-    app.kubernetes.io/part-of: akuma-platform-suite
-    pod-security.kubernetes.io/enforce: restricted
-    pod-security.kubernetes.io/warn: restricted
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: {{ .Values.namespaces.credentials }}
+  name: akuma-credentials
+  annotations:
+    helm.sh/resource-policy: keep
   labels:
     app.kubernetes.io/part-of: akuma-platform-suite
     akuma.io/purpose: credentials-isolation
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/warn: restricted
-{{- end }}

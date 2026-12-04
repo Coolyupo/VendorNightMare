@@ -163,6 +163,28 @@ pub(crate) fn constrain_spec_subject_array_names(
     crd
 }
 
+/// Sets an OpenAPI v3 `format` (e.g. `"date-time"`) on a `spec.<field>` property (m11).
+pub(crate) fn set_spec_field_format(
+    mut crd: CustomResourceDefinition,
+    field_name: &str,
+    format: &str,
+) -> CustomResourceDefinition {
+    if let Some(prop) = crd
+        .spec
+        .versions
+        .first_mut()
+        .and_then(|v| v.schema.as_mut())
+        .and_then(|s| s.open_api_v3_schema.as_mut())
+        .and_then(|o| o.properties.as_mut())
+        .and_then(|p| p.get_mut("spec"))
+        .and_then(|spec| spec.properties.as_mut())
+        .and_then(|sp| sp.get_mut(field_name))
+    {
+        prop.format = Some(format.to_string());
+    }
+    crd
+}
+
 /// Marks a `spec.<field>` JSON value property as a nullable `object` with
 /// `x-kubernetes-preserve-unknown-fields: true` so `kube-apiserver` accepts arbitrary
 /// Helm values / JSON Schema objects under structural OpenAPI v3 validation.

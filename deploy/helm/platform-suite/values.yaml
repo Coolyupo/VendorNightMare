@@ -1,4 +1,11 @@
-# Unified Phase 0 MVP Helm values (C6).
+# Unified Phase 0 MVP Helm values (C6, m5).
+#
+# Fixed Phase 0 constants (enforced in Rust & CRD CEL; intentionally not configurable here):
+#   - Release namespace:      platform-system  (enforced via Helm `fail` guard; install with `-n platform-system --create-namespace`)
+#   - Credentials namespace:  akuma-credentials (protected with `helm.sh/resource-policy: keep`)
+#   - Platform admin group:   akuma:admins
+#   - Self-built CA Secret:   platform-system/akuma-ca (10y CA / 90d leaf / 30d renewal)
+#
 # Per-component template directories are owned independently:
 #   templates/common/     -> task-001 (Foundation)
 #   templates/controller/ -> task-006 (Platform Controller & Admission Policies)
@@ -6,21 +13,6 @@
 #   templates/gateway/    -> task-003 (Auth & Impersonating Gateway)
 #   templates/catalog/    -> task-005 (Service Catalog RBAC)
 #   templates/preflight/  -> task-007 (Aggregation Layer Preflight)
-
-namespaces:
-  system: platform-system
-  credentials: akuma-credentials
-  create: true
-
-identity:
-  adminGroup: akuma:admins
-
-tls:
-  # Self-built CA bootstrapper (no cert-manager required in Phase 0 MVP).
-  caSecretName: akuma-ca
-  caLifetimeDays: 3650
-  leafLifetimeDays: 90
-  leafRenewalWindowDays: 30
 
 controller:
   enabled: true

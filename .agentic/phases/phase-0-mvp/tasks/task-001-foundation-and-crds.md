@@ -27,7 +27,7 @@
 
 - **AC1**：於 WSL2 執行 `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings` 與 `cargo test --workspace` 全數通過（涵蓋 `platform-api-types` CRD schema/CEL 檢查、`platform-common::password` Argon2id 雜湊/驗證、`platform-common::identity` 命名守衛、`platform-common::tls` CA/leaf 簽發與並發 `AlreadyExists` 處理）。
 - **AC2**：`cargo run -p platform-api-types --bin crdgen` 生成 8 份合法 `apiextensions.k8s.io/v1` CRD YAML（`deploy/crds/` 與 `deploy/helm/platform-suite/crds/` 同步），包含 `User`/`Group`/`Session`/`Tenant`/`UserPreference`/`CatalogSource`/`CatalogTemplate`/`CatalogRelease` 且內嵌 CEL `x-kubernetes-validations`（拒絕 `system:` / `:`、鎖定 `akuma-credentials` namespace）。
-- **AC3**：`deploy/helm/platform-suite/` 結構完整（含 `platform-system`、`akuma-credentials`、`akuma:admins` ClusterRoleBinding 與 per-component 模板目錄），`deploy/dev/` 支援 `kind` / `kubeadm` K8s 1.37 叢集並驗證所有 8 份 CRD 可成功 `kubectl apply` 至實機叢集達 `Established=True`（以及 CEL 規則實際生效拒絕非法 `User`）。
+- **AC3**：`deploy/helm/platform-suite/` 結構完整（強制檢查 `.Release.Namespace == "platform-system"`、僅模板化帶 `helm.sh/resource-policy: keep` 的 `akuma-credentials`、`akuma:admins` ClusterRoleBinding 與 per-component 模板目錄；`platform-system` 由 `--create-namespace` 建立並由 `task-006` controller 補上 PSA `restricted` 標籤），`helm lint` 與 `helm template -n platform-system` 通過，`deploy/dev/` 支援 `kind` / `kubeadm` K8s 1.37 叢集並驗證所有 8 份 CRD 可成功 `kubectl apply` 至實機叢集達 `Established=True`（且 CEL / pattern 規則實際生效）。
 - **AC4**：所有 5 個 workspace crate 均可無誤編譯，且保留工作區既有未關聯檔案（如根目錄 `index.html`）。
 
 ---

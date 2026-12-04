@@ -1,10 +1,9 @@
-# Multi-stage Dockerfile for `platform-gateway` + React SPA assets (C6).
+# Multi-stage Dockerfile for `platform-gateway` + React SPA assets (C6, m7, m10).
 # Build from repository root once `web/` (task-004) exists:
-#   docker build -f docker/Dockerfile.gateway -t akuma/platform-gateway:dev .
-# During backend-only development before `web/` is populated, pass:
-#   --build-arg BUILD_WEB=false
+#   docker build -f docker/Dockerfile.gateway --build-arg BUILD_WEB=true -t akuma/platform-gateway:dev .
+# During backend-only development before `web/` is populated, omit BUILD_WEB (defaults to false).
 
-ARG RUST_IMAGE=rust:1.95-bookworm
+ARG RUST_IMAGE=rust:1.97-bookworm
 ARG NODE_IMAGE=node:22-bookworm-slim
 
 FROM ${RUST_IMAGE} AS rust-builder
@@ -19,7 +18,8 @@ FROM ${NODE_IMAGE} AS web-builder
 ARG BUILD_WEB=false
 WORKDIR /web
 RUN mkdir -p /web/dist
-# When task-004 lands `web/`, set BUILD_WEB=true to compile and bundle `web/dist`.
+# `.dockerignore` excludes `.git/`, `.agentic/`, `target/`, `deploy/`, and secrets (m7).
+# Once task-004 creates `web/`, replace this COPY with `COPY web/ /web/`.
 COPY . /repo
 RUN if [ "${BUILD_WEB}" = "true" ] && [ -f /repo/web/package.json ]; then \
       cp -r /repo/web/. /web/ && npm ci && npm run build; \

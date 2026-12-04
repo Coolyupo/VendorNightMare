@@ -4,8 +4,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-    attach_root_cel_rules, cel_rule, constrain_spec_string_array_dns_labels, Condition,
-    SecretReference,
+    attach_root_cel_rules, cel_rule, constrain_spec_string_array_dns_labels, set_spec_field_format,
+    Condition, SecretReference,
 };
 
 /// Lifecycle phase of a `User`.
@@ -87,7 +87,8 @@ pub struct GroupSpec {
 #[serde(rename_all = "camelCase")]
 pub struct GroupStatus {
     #[serde(default)]
-    pub member_count: u32,
+    #[schemars(range(min = 0))]
+    pub member_count: i32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<Condition>,
 }
@@ -125,8 +126,8 @@ pub fn user_crd() -> CustomResourceDefinition {
                 "User metadata.name must not contain ':' or reserved prefixes 'system:' / 'oidc:'",
             ),
             cel_rule(
-                "self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')",
-                "User metadata.name must be a valid DNS label (lowercase alphanumeric and '-')",
+                "size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')",
+                "User metadata.name must be a valid DNS label (1-63 chars, lowercase alphanumeric and '-')",
             ),
             cel_rule(
                 "!has(self.spec.credentialSecretRef) || self.spec.credentialSecretRef.namespace == 'akuma-credentials'",
@@ -148,16 +149,17 @@ pub fn group_crd() -> CustomResourceDefinition {
                 "Group metadata.name must not contain ':' or reserved prefix 'system:'",
             ),
             cel_rule(
-                "self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')",
-                "Group metadata.name must be a valid DNS label (lowercase alphanumeric and '-')",
+                "size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')",
+                "Group metadata.name must be a valid DNS label (1-63 chars, lowercase alphanumeric and '-')",
             ),
         ],
     )
 }
 
 pub fn session_crd() -> CustomResourceDefinition {
+    let crd = set_spec_field_format(Session::crd(), "expiresAt", "date-time");
     attach_root_cel_rules(
-        Session::crd(),
+        crd,
         vec![
             cel_rule(
                 "self.metadata.name.matches('^[0-9a-f]{64}$')",

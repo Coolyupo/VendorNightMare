@@ -13,7 +13,7 @@
 ## 🎯 Phase Goals & Drop-In Prerequisites (D8)
 
 - [ ] **K8s-Native Extensions Only**: CRDs (`apiextensions.k8s.io/v1` with CEL `x-kubernetes-validations`), `ValidatingAdmissionPolicy` (`admissionregistration.k8s.io/v1`), API Aggregation Layer (`apiregistration.k8s.io/v1`), Controller/Operator, RBAC + User Impersonation + `SubjectAccessReview`, Aggregated API Discovery (`apidiscovery.k8s.io/v2`).
-- [ ] **All Data in etcd via CRDs**: Zero external database; all state stored in `*.akuma.io/v1alpha1` CRDs, with password hashes isolated in dedicated namespace `akuma-credentials` and CA private key isolated in `platform-system` (**S6**).
+- [ ] **All Data in etcd via CRDs**: Zero external database; all state stored in `*.akuma.io/v1alpha1` CRDs, with password hashes isolated in dedicated namespace `akuma-credentials` (templated by the chart with `helm.sh/resource-policy: keep`) and CA private key isolated in `platform-system` (**S6**, **M2**). `platform-system` is created via `helm install ... -n platform-system --create-namespace` (not templated by the chart), and `platform-controller` (`task-006`) reconciles `pod-security.kubernetes.io/enforce: restricted` labels onto `platform-system` at startup.
 - [ ] **Zero External `cert-manager` Dependency**: Built-in race-safe Rust CA bootstrapper (`task-001`) creates `platform-system/akuma-ca` (10-year lifetime; CA rotation out of MVP; leaf cert renewal + hot reload in) and injects `caBundle` into `APIService` (**D2**, **D7**).
 - [ ] **Drop-In Cluster Prerequisites (D8)**: Assumes the target Kubernetes 1.37+ cluster already has the Aggregation Layer enabled (`kube-system/extension-apiserver-authentication` contains `requestheader-client-ca-file`, true by default on `kind` and `kubeadm`) and `kube-apiserver` can reach Service ClusterIPs. Verified by Helm chart preflight in `task-007`.
 
@@ -83,7 +83,7 @@ All 8 CRDs live in `crates/platform-api-types` (`kube::CustomResource` + `schema
    - `spec`: `{ username: string, expiresAt: string }` (CEL: `username` immutable).
    - Logout deletes the `Session` CR; disabling/deleting a `User` causes `platform-controller` to delete all that user's `Session` CRs; Gateway caches via informer (direct GET on miss) and closes active WebSockets on deletion (**S7**). Groups are resolved **per request** from `User`/`Group` informers, never frozen into `Session`.
 4. **`tenancy.akuma.io/v1alpha1` — `Tenant` (Cluster)**:
-   - `spec`: `{ displayName?: string, description?: string, admins: Subject[], members: Subject[], viewers: Subject[], podSecurityLevel: "baseline" | "restricted", defaultQuota?: ResourceQuotaSpec, defaultLimitRange?: LimitRangeSpec, networkIsolation: bool }`.
+   - `spec`: `{ displayName?: string, description?: string, admins: Subject[], members: Subject[], viewers: Subject[], podSecurityLevel: "baseline" | "restricted", defaultQuota?: Record<string, string>, defaultLimitRange?: { defaultCpu?: string, defaultMemory?: string, defaultRequestCpu?: string, defaultRequestMemory?: string }, networkIsolation: bool }` (**m4**).
    - `status`: `{ managedNamespaces: string[], conditions: Condition[] }`.
 5. **`console.akuma.io/v1alpha1` — `UserPreference` (Cluster, `metadata.name == username`)**:
    - `spec`: `{ theme: "light" | "dark" | "system", pinnedResources: string[], defaultNamespace?: string, tablePreferences?: Record<string, string[]> }`.

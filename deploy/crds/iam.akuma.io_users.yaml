@@ -104,8 +104,8 @@ spec:
         x-kubernetes-validations:
         - message: User metadata.name must not contain ':' or reserved prefixes 'system:' / 'oidc:'
           rule: '!self.metadata.name.contains('':'') && !self.metadata.name.startsWith(''system:'') && !self.metadata.name.startsWith(''oidc:'')'
-        - message: User metadata.name must be a valid DNS label (lowercase alphanumeric and '-')
-          rule: self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+        - message: User metadata.name must be a valid DNS label (1-63 chars, lowercase alphanumeric and '-')
+          rule: size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
         - message: User spec.credentialSecretRef.namespace must be 'akuma-credentials'
           rule: '!has(self.spec.credentialSecretRef) || self.spec.credentialSecretRef.namespace == ''akuma-credentials'''
     served: true

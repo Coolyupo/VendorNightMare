@@ -252,6 +252,12 @@ mod tests {
             schema.type_.is_some() || schema.x_kubernetes_preserve_unknown_fields == Some(true),
             "structural schema violation at {path}: missing type and x-kubernetes-preserve-unknown-fields"
         );
+        if let Some(fmt) = &schema.format {
+            assert!(
+                fmt != "uint32" && fmt != "uint64",
+                "unsupported Kubernetes OpenAPI format '{fmt}' at {path} (m2)"
+            );
+        }
         if let Some(props) = &schema.properties {
             for (k, v) in props {
                 assert_structural_schema(&format!("{path}.{k}"), v);
@@ -264,5 +270,49 @@ mod tests {
         for (filename, crd) in all_crds() {
             assert_structural_schema(filename, root_schema(&crd));
         }
+    }
+
+    #[test]
+    fn user_group_tenant_enforce_63_char_cap_and_session_datetime_format() {
+        for (name, crd) in [
+            ("User", iam::user_crd()),
+            ("Group", iam::group_crd()),
+            ("Tenant", tenancy::tenant_crd()),
+        ] {
+            let rules = root_schema(&crd)
+                .x_kubernetes_validations
+                .as_ref()
+                .expect("CEL rules");
+            assert!(
+                rules
+                    .iter()
+                    .any(|r| r.rule.contains("size(self.metadata.name) <= 63")),
+                "{name} must cap metadata.name at 63 chars (m1)"
+            );
+        }
+
+        let session_crd = iam::session_crd();
+        let expires_at = root_schema(&session_crd)
+            .properties
+            .as_ref()
+            .and_then(|p| p.get("spec"))
+            .and_then(|s| s.properties.as_ref())
+            .and_then(|sp| sp.get("expiresAt"))
+            .expect("Session.spec.expiresAt");
+        assert_eq!(expires_at.format.as_deref(), Some("date-time"));
+    }
+
+    #[test]
+    fn password_change_spec_debug_redacts_secrets() {
+        let spec = PasswordChangeSpec {
+            username: "alice".to_string(),
+            new_password: "super-secret-new-password".to_string(),
+            current_password: Some("super-secret-old-password".to_string()),
+        };
+        let rendered = format!("{spec:?}");
+        assert!(rendered.contains("alice"));
+        assert!(rendered.contains("<redacted>"));
+        assert!(!rendered.contains("super-secret-new-password"));
+        assert!(!rendered.contains("super-secret-old-password"));
     }
 }

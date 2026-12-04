@@ -1,8 +1,8 @@
-# Multi-stage Dockerfile for `platform-apiserver` (C6).
+# Multi-stage Dockerfile for `platform-apiserver` (C6, m10).
 # Build from repository root:
 #   docker build -f docker/Dockerfile.rust --build-arg BIN=platform-apiserver -t akuma/platform-apiserver:dev .
 
-ARG RUST_IMAGE=rust:1.95-bookworm
+ARG RUST_IMAGE=rust:1.97-bookworm
 FROM ${RUST_IMAGE} AS builder
 ARG BIN=platform-apiserver
 

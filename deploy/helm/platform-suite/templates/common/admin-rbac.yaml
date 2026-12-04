@@ -1,4 +1,4 @@
-# Grants cluster-admin to the prefixed platform admin group `akuma:admins` (C1).
+# Grants cluster-admin to the fixed prefixed platform admin group `akuma:admins` (C1, m5).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -12,4 +12,4 @@ roleRef:
 subjects:
   - kind: Group
     apiGroup: rbac.authorization.k8s.io
-    name: {{ .Values.identity.adminGroup }}
+    name: akuma:admins

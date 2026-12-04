@@ -92,8 +92,8 @@ pub fn tenant_crd() -> CustomResourceDefinition {
     attach_root_cel_rules(
         crd,
         vec![cel_rule(
-            "self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')",
-            "Tenant metadata.name must be a valid DNS label",
+            "size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')",
+            "Tenant metadata.name must be a valid DNS label (1-63 chars)",
         )],
     )
 }

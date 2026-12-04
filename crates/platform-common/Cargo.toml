@@ -21,9 +21,15 @@ rustls-pki-types.workspace = true
 rustls-pemfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_yaml_ng.workspace = true
+clap.workspace = true
 time.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
+
+[[bin]]
+name = "seed-password"
+path = "src/bin/seed-password.rs"

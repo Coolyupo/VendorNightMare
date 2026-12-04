@@ -12,7 +12,7 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-rust-version = "1.95"
+rust-version = "1.97"
 
 [workspace.dependencies]
 # Internal crates
@@ -45,7 +45,7 @@ sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
-x509-parser = "0.18"
+x509-parser = { version = "0.18", features = ["verify"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "1"
 rustls-pemfile = "2"

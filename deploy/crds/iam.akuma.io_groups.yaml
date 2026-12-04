@@ -79,7 +79,7 @@ spec:
                 type: array
               memberCount:
                 default: 0
-                format: uint32
+                format: int32
                 minimum: 0.0
                 type: integer
             type: object
@@ -90,8 +90,8 @@ spec:
         x-kubernetes-validations:
         - message: Group metadata.name must not contain ':' or reserved prefix 'system:'
           rule: '!self.metadata.name.contains('':'') && !self.metadata.name.startsWith(''system:'')'
-        - message: Group metadata.name must be a valid DNS label (lowercase alphanumeric and '-')
-          rule: self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+        - message: Group metadata.name must be a valid DNS label (1-63 chars, lowercase alphanumeric and '-')
+          rule: size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
     served: true
     storage: true
     subresources:

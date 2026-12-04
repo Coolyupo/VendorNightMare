@@ -54,8 +54,8 @@ spec:
                 type: string
               syncIntervalSeconds:
                 default: 300
-                format: uint64
-                minimum: 0.0
+                format: int64
+                minimum: 30.0
                 type: integer
               url:
                 type: string
@@ -97,7 +97,7 @@ spec:
                 type: string
               templateCount:
                 default: 0
-                format: uint32
+                format: int32
                 minimum: 0.0
                 type: integer
             type: object

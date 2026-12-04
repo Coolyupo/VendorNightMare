@@ -1,8 +1,8 @@
-# Multi-stage Dockerfile for `platform-controller` with pinned `helm` binary (C6, 4b).
+# Multi-stage Dockerfile for `platform-controller` with checksum-verified Helm 4 binary (C6, 4b, m6, m10).
 # Build from repository root:
 #   docker build -f docker/Dockerfile.controller -t akuma/platform-controller:dev .
 
-ARG RUST_IMAGE=rust:1.95-bookworm
+ARG RUST_IMAGE=rust:1.97-bookworm
 FROM ${RUST_IMAGE} AS builder
 
 WORKDIR /src
@@ -12,20 +12,35 @@ COPY crates ./crates
 RUN cargo build --release --locked --bin platform-controller \
     && cp /src/target/release/platform-controller /usr/local/bin/platform-controller
 
-FROM debian:bookworm-slim AS runtime
-ARG HELM_VERSION=v3.17.2
+# Dedicated fetch & checksum verification stage so curl/tar never enter the runtime image (m6).
+FROM debian:bookworm-slim AS helm-fetcher
+ARG HELM_VERSION=v4.3.2
 ARG TARGETARCH=amd64
+ARG HELM_SHA256_AMD64=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
+ARG HELM_SHA256_ARM64=df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tar \
+    && rm -rf /var/lib/apt/lists/* \
+    && case "${TARGETARCH}" in \
+         amd64) EXPECTED_SHA="${HELM_SHA256_AMD64}" ;; \
+         arm64) EXPECTED_SHA="${HELM_SHA256_ARM64}" ;; \
+         *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+       esac \
     && curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz" -o /tmp/helm.tar.gz \
+    && echo "${EXPECTED_SHA}  /tmp/helm.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/helm.tar.gz -C /tmp "linux-${TARGETARCH}/helm" \
-    && mv "/tmp/linux-${TARGETARCH}/helm" /usr/local/bin/helm \
-    && chmod 0755 /usr/local/bin/helm \
-    && rm -rf /tmp/helm.tar.gz "/tmp/linux-${TARGETARCH}" /var/lib/apt/lists/* \
+    && install -m 0755 "/tmp/linux-${TARGETARCH}/helm" /usr/local/bin/helm \
+    && rm -rf /tmp/helm.tar.gz "/tmp/linux-${TARGETARCH}"
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 65532 --no-create-home akuma
 
 COPY --from=builder /usr/local/bin/platform-controller /usr/local/bin/platform-controller
+COPY --from=helm-fetcher /usr/local/bin/helm /usr/local/bin/helm
 
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/platform-controller"]

@@ -1,0 +1,18 @@
+# Exclude VCS, planning records, build caches, secrets, and unrelated files from Docker contexts (m7).
+.git/
+.agentic/
+target/
+**/target/
+web/node_modules/
+web/dist/
+web/.vite/
+deploy/
+.env
+.env.*
+*.pem
+*.key
+*.crt
+kubeconfig*
+index.html
+.DS_Store
+Thumbs.db

@@ -1,13 +1,17 @@
 //! Race-safe self-built CA bootstrapper, serving cert issuance/renewal, `APIService`
-//! `caBundle` injection, and `rustls` hot-reloading certificate resolver (D7, S6).
+//! `caBundle` injection, and `rustls` hot-reloading certificate resolver (D7, S6, M1).
 //!
 //! ## Lifecycle Policy (Phase 0 MVP)
 //! - CA Secret: `platform-system/akuma-ca` (10-year lifetime; CA rotation is out of Phase 0 MVP).
-//! - Leaf Serving Certs: 90-day lifetime, automatically renewed when <= 30 days remain.
+//! - Leaf Serving Certs: 90-day lifetime, automatically reissued whenever:
+//!   - the leaf does not cryptographically chain to the active CA (`M1`),
+//!   - the leaf's DNS SANs do not cover all requested `dns_sans` (`M1`), or
+//!   - the leaf expires within <= 30 days (`LEAF_RENEWAL_WINDOW_DAYS`).
 //! - Concurrency Safety (D7): CA creation uses atomic create-if-absent; on `AlreadyExists`,
 //!   replicas read the existing CA Secret rather than overwriting.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
 use std::fs;
 use std::future::Future;
 use std::path::Path;
@@ -31,6 +35,7 @@ use rustls::sign::CertifiedKey;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use thiserror::Error;
 use time::{Duration, OffsetDateTime};
+use x509_parser::extensions::GeneralName;
 use x509_parser::pem::parse_x509_pem;
 
 /// Fixed CA Secret name in `platform-system` (readable only by controller/bootstrapper, S6).
@@ -47,16 +52,34 @@ pub const LEAF_LIFETIME_DAYS: i64 = 90;
 /// Leaf serving certificates are renewed when <= 30 days remain before expiry.
 pub const LEAF_RENEWAL_WINDOW_DAYS: i64 = 30;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CaBundle {
     pub cert_pem: String,
     pub key_pem: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl fmt::Debug for CaBundle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CaBundle")
+            .field("cert_pem_len", &self.cert_pem.len())
+            .field("key_pem", &"<redacted>")
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct ServingCert {
     pub cert_pem: String,
     pub key_pem: String,
+}
+
+impl fmt::Debug for ServingCert {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServingCert")
+            .field("cert_pem_len", &self.cert_pem.len())
+            .field("key_pem", &"<redacted>")
+            .finish()
+    }
 }
 
 #[derive(Debug, Error)]
@@ -81,14 +104,14 @@ pub enum TlsError {
     Rustls(String),
 }
 
-/// Generates a self-signed ECDSA P-256 CA certificate valid for [`CA_LIFETIME_DAYS`].
+/// Generates a self-signed ECDSA P-256 CA certificate (pathlen=0) valid for [`CA_LIFETIME_DAYS`].
 pub fn generate_self_signed_ca(common_name: &str) -> Result<CaBundle, TlsError> {
     let mut params = CertificateParams::default();
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CommonName, common_name);
     dn.push(DnType::OrganizationName, "akuma.io");
     params.distinguished_name = dn;
-    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     params.key_usages = vec![
         KeyUsagePurpose::KeyCertSign,
         KeyUsagePurpose::CrlSign,
@@ -106,7 +129,7 @@ pub fn generate_self_signed_ca(common_name: &str) -> Result<CaBundle, TlsError> 
     })
 }
 
-/// Issues a server-auth leaf certificate signed by `ca` valid for [`LEAF_LIFETIME_DAYS`].
+/// Issues a server-auth ECDSA leaf certificate signed by `ca` valid for [`LEAF_LIFETIME_DAYS`].
 pub fn issue_serving_cert(
     ca: &CaBundle,
     common_name: &str,
@@ -120,10 +143,7 @@ pub fn issue_serving_cert(
     dn.push(DnType::CommonName, common_name);
     params.distinguished_name = dn;
     params.is_ca = IsCa::NoCa;
-    params.key_usages = vec![
-        KeyUsagePurpose::DigitalSignature,
-        KeyUsagePurpose::KeyEncipherment,
-    ];
+    params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     for dns in dns_sans {
         params
@@ -153,6 +173,65 @@ pub fn cert_needs_renewal(cert_pem: &str, renew_before_days: i64) -> Result<bool
     let threshold =
         (OffsetDateTime::now_utc() + Duration::days(renew_before_days)).unix_timestamp();
     Ok(not_after <= threshold)
+}
+
+/// Verifies whether an existing serving certificate can be safely reused (M1):
+/// 1. Issuer matches `ca_cert_pem`'s subject and cryptographic signature verifies under `ca`'s public key.
+/// 2. DNS SAN extension covers every requested entry in `expected_dns_sans` (case-insensitive).
+/// 3. Validity window is outside `renew_before_days`.
+pub fn serving_cert_is_valid_for(
+    cert_pem: &str,
+    ca_cert_pem: &str,
+    expected_dns_sans: &[String],
+    renew_before_days: i64,
+) -> Result<bool, TlsError> {
+    let (_, leaf_pem) =
+        parse_x509_pem(cert_pem.as_bytes()).map_err(|e| TlsError::X509Parse(e.to_string()))?;
+    let leaf = leaf_pem
+        .parse_x509()
+        .map_err(|e| TlsError::X509Parse(e.to_string()))?;
+
+    let (_, ca_pem) =
+        parse_x509_pem(ca_cert_pem.as_bytes()).map_err(|e| TlsError::X509Parse(e.to_string()))?;
+    let ca = ca_pem
+        .parse_x509()
+        .map_err(|e| TlsError::X509Parse(e.to_string()))?;
+
+    // 1. Verify issuer DN and cryptographic signature against the current CA public key.
+    if leaf.issuer() != ca.subject() {
+        return Ok(false);
+    }
+    if leaf.verify_signature(Some(ca.public_key())).is_err() {
+        return Ok(false);
+    }
+
+    // 2. Verify all required DNS SANs are covered by the leaf certificate.
+    let actual_dns: HashSet<String> = match leaf.subject_alternative_name() {
+        Ok(Some(san_ext)) => san_ext
+            .value
+            .general_names
+            .iter()
+            .filter_map(|gn| match gn {
+                GeneralName::DNSName(d) => Some(d.to_ascii_lowercase()),
+                _ => None,
+            })
+            .collect(),
+        Ok(None) => HashSet::new(),
+        Err(e) => return Err(TlsError::X509Parse(e.to_string())),
+    };
+    for required in expected_dns_sans {
+        if !actual_dns.contains(&required.to_ascii_lowercase()) {
+            return Ok(false);
+        }
+    }
+
+    // 3. Verify certificate is currently valid and outside the renewal window.
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    let not_before = leaf.validity().not_before.timestamp();
+    let not_after = leaf.validity().not_after.timestamp();
+    let threshold =
+        (OffsetDateTime::now_utc() + Duration::days(renew_before_days)).unix_timestamp();
+    Ok(now >= not_before && not_after > threshold)
 }
 
 /// Base64-encodes a PEM CA certificate for Kubernetes `APIService.spec.caBundle`.
@@ -317,8 +396,8 @@ pub async fn ensure_ca_secret(
     }
 }
 
-/// Ensures a `kubernetes.io/tls` serving certificate Secret exists and renews it if within
-/// [`LEAF_RENEWAL_WINDOW_DAYS`] of expiry (D7).
+/// Ensures a `kubernetes.io/tls` serving certificate Secret exists and is cryptographically
+/// chained to `ca`, covers all `dns_sans`, and is outside [`LEAF_RENEWAL_WINDOW_DAYS`] (M1, D7).
 pub async fn ensure_serving_cert_secret(
     store: &impl SecretStore,
     ca: &CaBundle,
@@ -332,7 +411,14 @@ pub async fn ensure_serving_cert_secret(
             secret_string(&existing, TLS_CERT_KEY),
             secret_string(&existing, TLS_KEY_KEY),
         ) {
-            if !cert_needs_renewal(&cert_pem, LEAF_RENEWAL_WINDOW_DAYS).unwrap_or(true) {
+            if serving_cert_is_valid_for(
+                &cert_pem,
+                &ca.cert_pem,
+                dns_sans,
+                LEAF_RENEWAL_WINDOW_DAYS,
+            )
+            .unwrap_or(false)
+            {
                 return Ok(ServingCert { cert_pem, key_pem });
             }
         }
@@ -456,7 +542,6 @@ mod tests {
         fn with_simulated_race(winner_ca: &CaBundle) -> Self {
             let store = Self::new();
             *store.fail_first_create_with_race.lock().unwrap() = true;
-            // Pre-seed the winner secret so it is visible on the post-AlreadyExists GET.
             store.secrets.lock().unwrap().insert(
                 (
                     PLATFORM_SYSTEM_NAMESPACE.to_string(),
@@ -472,7 +557,6 @@ mod tests {
         async fn get_secret(&self, namespace: &str, name: &str) -> Result<Secret, TlsError> {
             let mut race_flag = self.fail_first_create_with_race.lock().unwrap();
             if *race_flag {
-                // Simulate initial GET returning NotFound just before another replica creates the Secret.
                 *race_flag = false;
                 return Err(TlsError::NotFound);
             }
@@ -509,18 +593,22 @@ mod tests {
     #[test]
     fn generates_ca_and_leaf_cert_and_checks_renewal_window() {
         let ca = generate_self_signed_ca("akuma-test-ca").unwrap();
-        let leaf = issue_serving_cert(
-            &ca,
-            "platform-apiserver.platform-system.svc",
-            &[
-                "platform-apiserver.platform-system.svc".to_string(),
-                "platform-apiserver.platform-system.svc.cluster.local".to_string(),
-            ],
-        )
-        .unwrap();
+        let sans = vec![
+            "platform-apiserver.platform-system.svc".to_string(),
+            "platform-apiserver.platform-system.svc.cluster.local".to_string(),
+        ];
+        let leaf =
+            issue_serving_cert(&ca, "platform-apiserver.platform-system.svc", &sans).unwrap();
 
         assert!(!cert_needs_renewal(&leaf.cert_pem, LEAF_RENEWAL_WINDOW_DAYS).unwrap());
         assert!(cert_needs_renewal(&leaf.cert_pem, LEAF_LIFETIME_DAYS + 1).unwrap());
+        assert!(serving_cert_is_valid_for(
+            &leaf.cert_pem,
+            &ca.cert_pem,
+            &sans,
+            LEAF_RENEWAL_WINDOW_DAYS
+        )
+        .unwrap());
         assert!(!ca_bundle_base64(&ca.cert_pem).is_empty());
     }
 
@@ -571,6 +659,88 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn serving_cert_reissues_when_ca_changes() {
+        let store = InMemorySecretStore::new();
+        let old_ca = generate_self_signed_ca("akuma-platform-ca").unwrap();
+        let new_ca = generate_self_signed_ca("akuma-platform-ca").unwrap();
+        let sans = vec!["platform-apiserver.platform-system.svc".to_string()];
+
+        let old_leaf = ensure_serving_cert_secret(
+            &store,
+            &old_ca,
+            PLATFORM_SYSTEM_NAMESPACE,
+            "apiserver-tls",
+            "platform-apiserver",
+            &sans,
+        )
+        .await
+        .unwrap();
+
+        // Even with identical CA CommonName, signature verification detects the rotated keypair.
+        let new_leaf = ensure_serving_cert_secret(
+            &store,
+            &new_ca,
+            PLATFORM_SYSTEM_NAMESPACE,
+            "apiserver-tls",
+            "platform-apiserver",
+            &sans,
+        )
+        .await
+        .unwrap();
+
+        assert_ne!(old_leaf, new_leaf, "leaf signed by old CA must be reissued");
+        assert!(serving_cert_is_valid_for(
+            &new_leaf.cert_pem,
+            &new_ca.cert_pem,
+            &sans,
+            LEAF_RENEWAL_WINDOW_DAYS
+        )
+        .unwrap());
+    }
+
+    #[tokio::test]
+    async fn serving_cert_reissues_when_dns_sans_change() {
+        let store = InMemorySecretStore::new();
+        let ca = generate_self_signed_ca("akuma-platform-ca").unwrap();
+        let initial_sans = vec!["platform-apiserver.platform-system.svc".to_string()];
+        let expanded_sans = vec![
+            "platform-apiserver.platform-system.svc".to_string(),
+            "platform-apiserver.platform-system.svc.cluster.local".to_string(),
+        ];
+
+        let first = ensure_serving_cert_secret(
+            &store,
+            &ca,
+            PLATFORM_SYSTEM_NAMESPACE,
+            "apiserver-tls",
+            "platform-apiserver",
+            &initial_sans,
+        )
+        .await
+        .unwrap();
+
+        let second = ensure_serving_cert_secret(
+            &store,
+            &ca,
+            PLATFORM_SYSTEM_NAMESPACE,
+            "apiserver-tls",
+            "platform-apiserver",
+            &expanded_sans,
+        )
+        .await
+        .unwrap();
+
+        assert_ne!(first, second, "leaf missing new SAN must be reissued");
+        assert!(serving_cert_is_valid_for(
+            &second.cert_pem,
+            &ca.cert_pem,
+            &expanded_sans,
+            LEAF_RENEWAL_WINDOW_DAYS
+        )
+        .unwrap());
+    }
+
     #[test]
     fn dynamic_cert_resolver_hot_reloads_pem() {
         let ca = generate_self_signed_ca("akuma-hot-reload-ca").unwrap();
@@ -586,5 +756,19 @@ mod tests {
         let updated_bytes = resolver.current.read().unwrap().cert[0].as_ref().to_vec();
 
         assert_ne!(initial_bytes, updated_bytes);
+    }
+
+    #[test]
+    fn debug_redacts_private_keys() {
+        let ca = generate_self_signed_ca("akuma-redact-ca").unwrap();
+        let leaf = issue_serving_cert(&ca, "svc", &["svc.local".to_string()]).unwrap();
+
+        let ca_dbg = format!("{ca:?}");
+        assert!(ca_dbg.contains("<redacted>"));
+        assert!(!ca_dbg.contains("PRIVATE KEY"));
+
+        let leaf_dbg = format!("{leaf:?}");
+        assert!(leaf_dbg.contains("<redacted>"));
+        assert!(!leaf_dbg.contains("PRIVATE KEY"));
     }
 }
