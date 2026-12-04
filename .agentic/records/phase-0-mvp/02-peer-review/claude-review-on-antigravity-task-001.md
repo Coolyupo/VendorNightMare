@@ -132,7 +132,7 @@ M1 and M2 must be fixed and retested before an independent re-review. Minors m1,
 
 ## Re-review evidence
 
-_(Pending: the author's response, the changed-file list or diff against the committed baseline, retest output, and the resolution of M1–M2 and each minor.)_
+- 2026-12-04, Round 2: the author fixed everything in `fa64a6b` (baseline `4817fd1`), and Claude re-reviewed it with verdict **APPROVED**. See [claude-review-on-antigravity-task-001-round-2.md](claude-review-on-antigravity-task-001-round-2.md). The Round-1 findings and verdict above are preserved unchanged as history.
 
 ---
 

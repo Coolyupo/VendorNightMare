@@ -171,7 +171,7 @@ approval ─► task-004 (React Console, MSW) ───────────�
 
 | Task ID | Component / Scope | Task File | Primary Agent | Reviewer Agent | Status | Dependencies |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `task-001` | Foundation: Workspace + all 5 crate skeletons, 8 CRDs (`*.akuma.io` + `Session` + CEL) + `crdgen`, `platform-common` (password/identity/CA bootstrapper), Dockerfiles, Helm chart skeleton, `deploy/dev` (`kind`/`kubeadm`), `.gitignore` | [task-001](tasks/task-001-foundation-and-crds.md) | **Antigravity** | **Claude** | `APPROVED` (Starting) | None |
+| `task-001` | Foundation: Workspace + all 5 crate skeletons, 8 CRDs (`*.akuma.io` + `Session` + CEL) + `crdgen`, `platform-common` (password/identity/CA bootstrapper), Dockerfiles, Helm chart skeleton, `deploy/dev` (`kind`/`kubeadm`), `.gitignore` | [task-001](tasks/task-001-foundation-and-crds.md) | **Antigravity** | **Claude** | `CLOSED (DONE)` (`fa64a6b`) | None |
 | `task-002` | Rust Aggregated API Server (`projects`, `me`, `passwordchanges`, optional-mTLS probes, user-facing RBAC, `templates/apiserver/`) | [task-002](tasks/task-002-rust-aggregated-apiserver.md) | 待使用者指派 | 待使用者指派 | Pending Approval | `task-001` |
 | `task-003` | Auth & Impersonating Gateway (local auth, `Session` CRD, CSRF, `Origin` check, `*/proxy` block, rate limit/audit, WS revocation, `templates/gateway/`) | [task-003](tasks/task-003-auth-and-impersonating-gateway.md) | 待使用者指派 | 待使用者指派 | Pending Approval | `task-001` |
 | `task-004` | English React Console (MSW-first, Dynamic Discovery, RBAC `<Can>`, Generic Explorer, Workloads + Logs/Terminal, Tenants & Users Admin) | [task-004](tasks/task-004-react-web-console.md) | 待使用者指派 | 待使用者指派 | Pending Approval | None (MSW early; `001`–`003` for live cluster) |

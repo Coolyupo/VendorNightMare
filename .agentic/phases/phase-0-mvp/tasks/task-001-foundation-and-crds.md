@@ -1,7 +1,7 @@
 # Task task-001：Foundation — Workspace、8 種 CRDs（`*.akuma.io` + `Session`）、`platform-common`、Dockerfiles 與 Helm 骨架
 
 - **Phase**: `phase-0-mvp`
-- **Status**: `AWAITING_REVIEW`（實作與 WSL2 自動化測試已完成，已提交 `task-001-review-request.md` 供 Claude 獨立審查）
+- **Status**: `CLOSED`（2026-12-04 結案 — `APPROVED` + Claude Round-2 `REVIEWED` + 使用者實機 `USER VERIFIED` 通過，交付提交 `fa64a6b` / 驗收卡 v1）
 - **Assigned Agent**: Antigravity
 - **Reviewer Agent**: Claude（獨立審查）
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)
@@ -45,14 +45,19 @@
 - [x] **Testing**
   - [x] Run `cargo fmt --check`, `cargo clippy`, `cargo test`, `crdgen` in WSL2 (18/18 passed; `kubectl`/`helm`/`docker build` unrun and documented)
   - [x] Record observed test outputs & environment in `04-testing/antigravity-task-001-report.md`
-- [ ] **Review & Handover**
+- [x] **Review & Handover**
   - [x] Submit `02-peer-review/task-001-review-request.md` (ending with `<!-- review complete -->`) for Claude review
-  - [ ] Pass Claude independent Code Review (`APPROVED`)
-  - [ ] Deliver `05-acceptance/task-001-acceptance-card.md` & `walkthrough.md` after Claude `APPROVED`
+  - [x] Pass Claude independent Code Review (`APPROVED`, Round 2 on commit `fa64a6b`)
+  - [x] Deliver `05-acceptance/task-001-acceptance-card.md` & `walkthrough.md` for user real-machine acceptance
 
 ---
 
 ## ⚠️ Blockers & Notes
 
-- 起始基線：Git 倉庫已初始化但尚無 commit；根目錄有既有未關聯檔案 `index.html`，本 task 嚴格保留不修改。
-- WSL2 建置效能提示：依 Claude 審查建議，在 WSL2 執行 Cargo 指令時設定 `CARGO_TARGET_DIR` 至 Linux 本機目錄（如 `/tmp/akuma-target`）以避免 `/mnt/c` 跨掛載 I/O 瓶頸。
+- 起始基線：Round-1 審查基線 `4817fd1`；Round-2 交付提交 `fa64a6b`；根目錄既有未關聯檔案 `index.html` 全程完整保留未修改。
+- 結案證據：
+  - 測試報告：[antigravity-task-001-report.md](../../../records/phase-0-mvp/04-testing/antigravity-task-001-report.md)
+  - 獨立審查：[claude-review-on-antigravity-task-001-round-2.md](../../../records/phase-0-mvp/02-peer-review/claude-review-on-antigravity-task-001-round-2.md) (`APPROVED`)
+  - 驗收卡 / Walkthrough：[task-001-acceptance-card.md](../../../records/phase-0-mvp/05-acceptance/task-001-acceptance-card.md) · [walkthrough.md](../../../records/phase-0-mvp/05-acceptance/walkthrough.md)
+  - 核可紀錄：[sign-off.md](../../../records/phase-0-mvp/03-approval/sign-off.md)（`APPROVED` / `REVIEWED` / `USER VERIFIED` / `DONE`）
+- 後續已解鎖可並行之任務：`task-002`、`task-003`、`task-006`（以及原本即可並行的 `task-004`），待使用者核可並指派即可開工。
