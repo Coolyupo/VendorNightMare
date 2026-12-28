@@ -1,7 +1,7 @@
 # Task task-002：Rust Kubernetes Aggregated API Server
 
 - **Phase**: `phase-0-mvp`
-- **Status**: `AWAITING_PLAN_APPROVAL`
+- **Status**: `CLOSED`（2026-12-28 結案 — `APPROVED` + `neon` Round-2 `REVIEWED` + Owner 模型 `neon`（受使用者委任）run `0009` 實測驗收卡 `v2` 通過 `USER VERIFIED`；實機叢集驗證依 run `0003` 裁示延後至 `task-007`）
 - **Assigned Agent**: `astra`（Planner：`opus`）
 - **Reviewer Agent**: `neon`（不得參與本 task 實作）
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)

@@ -1,0 +1,18 @@
+{{- if .Values.apiserver.enabled }}
+{{- range list "tenancy.api.akuma.io" "console.api.akuma.io" "iam.api.akuma.io" }}
+---
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.{{ . }}
+spec:
+  group: {{ . }}
+  version: v1alpha1
+  groupPriorityMinimum: 1000
+  versionPriority: 15
+  service:
+    name: platform-apiserver
+    namespace: {{ $.Release.Namespace }}
+    port: {{ $.Values.apiserver.servicePort }}
+{{- end }}
+{{- end }}

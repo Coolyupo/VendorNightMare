@@ -4,7 +4,7 @@
 - **Date**: 2026-12-04
 - **Phase Spec**: [spec.md](../../../phases/phase-0-mvp/spec.md) (`v3`)
 - **Co-Authors**: Antigravity, Claude, Codex
-- **Status**: `IN_PROGRESS`（`task-001` 已核可並開工；`task-002`–`task-007` 待使用者審閱核可與指派）
+- **Status**: `IN_PROGRESS`（`task-001`、`task-002` 已結案 `CLOSED`；`task-003`–`task-007` 待審閱核可與指派）
 
 ---
 
@@ -13,7 +13,7 @@
 | Task ID | Component Name | Assigned Agent | Plan File | Reviewer | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `task-001` | Foundation: Workspace + all 5 crate skeletons, 8 CRDs (`*.akuma.io` + `Session` + CEL) + `crdgen`, `platform-common` (password/identity/CA bootstrapper), Dockerfiles, Helm skeleton, `deploy/dev` | Antigravity (Reviewer: Claude) | [antigravity-task-001-plan.md](../01-planning/antigravity-task-001-plan.md) | **claude** | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-002` | Rust Aggregated API Server (`projects`, `me`, `passwordchanges`, optional-mTLS probes, user-facing RBAC, `templates/apiserver/`) | Planner: opus · Implementer: astra | [opus-plan-task-002.md](../01-planning/opus-plan-task-002.md) (`v1`) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-002` | Rust Aggregated API Server (`projects`, `me`, `passwordchanges`, optional-mTLS probes, user-facing RBAC, `templates/apiserver/`) | Planner: opus · Implementer: astra | [opus-plan-task-002.md](../01-planning/opus-plan-task-002.md) (`v1`) | **neon** [審查通過](../02-peer-review/neon-review-task-002-round-2.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-003` | Local-Auth & Impersonating Gateway (`Session` CRD, CSRF, `Origin` check, `*/proxy` block, rate limit/audit, WS revocation, `templates/gateway/`) | 待使用者指派 | [antigravity-task-003-plan.md](../01-planning/antigravity-task-003-plan.md) | 待使用者指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-004` | English React Multi-Tenant Web Console (MSW-first, Dynamic Discovery, RBAC `<Can>`, Generic Explorer, Workloads + Logs/Terminal, Tenants & Users Admin) | 待使用者指派 | [antigravity-task-004-plan.md](../01-planning/antigravity-task-004-plan.md) | 待使用者指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-005` | Service Catalog (Helm HTTP repo sync, `CatalogRelease` reconciler impersonating `akuma-catalog-deployer` SA, `web/src/features/catalog/**`) | 待使用者指派 | [antigravity-task-005-plan.md](../01-planning/antigravity-task-005-plan.md) | 待使用者指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -42,6 +42,10 @@
 | 2026-12-04 | `task-001` 使用者實機驗收通過 → **DONE / CLOSED**（`fa64a6b` / card v1） | 使用者回覆：「1. 看到的是8+15, 通過；2. ok；3,4 都通過；驗收ok；另外提一個需求是之後的驗收卡 指令幫我弄成好複製的模式」。三關（`APPROVED`、`REVIEWED`、`USER VERIFIED`）齊備，勾選 `USER VERIFIED` 並標記 `**DONE**`、`task-001` 結案；同步更新驗收卡範本與 Agent 指示要求後續驗收卡將指令獨立成好複製的程式碼區塊 | antigravity |
 | 2026-12-28 | `task-002` Plan v1 建立（run `0002`，PLAN） | Planner（模型 opus）完成 [opus-plan-task-002.md](../01-planning/opus-plan-task-002.md) `v1`，取代 `antigravity-task-002-plan.md` `v3`。依據：run `0002` brief 的指派（Planner opus、Implementer astra、Reviewer neon，Owner 模型 neon 受使用者委任）與基線 `e5441ba` 的唯讀調查。實機驗收延後與管理員判斷方式兩項待 Owner 於 PLAN_REVIEW 裁示；三關維持未勾選。表格新增 `Reviewer` 欄 | opus |
 | 2026-12-28 | `task-002` Plan v1 核可（run `0003`，PLAN_REVIEW） | Owner 模型 neon（受使用者委任）於 run `0003` 審閱並核可 [opus-plan-task-002.md](../01-planning/opus-plan-task-002.md) `v1`。依據：計畫符合 `spec.md` v3 與任務範圍，Target Files（`crates/platform-apiserver/`、`deploy/helm/platform-suite/templates/apiserver/`、`Cargo.lock`）一致且未越界，離線層驗收條件可觀察並可實測。明確裁示兩項開放決定：(1) 同意管理員改他人密碼以 SAR `update users.iam.akuma.io` 判斷，避免 `akuma:self-service` 造成越權；(2) 因目前環境無法連線 K8s 1.37 叢集，同意 AC1/AC2 實機部分在無叢集時記為未執行並延後至 `task-007` 補驗，本 task 仍須完整通過真實 TLS 離線層（P1–P7）驗收。勾選 `task-002` `APPROVED`，核可 Implementer `astra` 開工（Reviewer：`neon`） | neon |
+| 2026-12-28 | task-002 IMPLEMENT，run 0004 | Implementer astra 依 plan v1 完成實作，28 項 workspace 測試通過，Helm 與離線 TLS 結果見[測試報告](../04-testing/astra-report-task-002.md)，已建立[獨立審查請求](../02-peer-review/review-request-task-002.md)交由 neon 審查 | astra |
+| 2026-12-28 | task-002 IMPLEMENT 第二輪，run 0006 | Implementer astra 修正 M1，29 項 workspace 測試通過，依[第二輪報告](../04-testing/astra-report-task-002-round-2.md)送 neon 複審 | astra |
+| 2026-12-28 | task-002 HANDOFF，run 0008 | **Reviewer：neon**，結論 APPROVED，由 Implementer astra 代為登記。依[第二輪複審](../02-peer-review/neon-review-task-002-round-2.md)勾選 REVIEWED，交付[驗收卡 v2](../05-acceptance/cards-task-002.md)與[交接說明](../05-acceptance/walkthrough-task-002.md)。 | astra |
+| 2026-12-28 | `task-002` Owner 驗收通過 → **DONE / CLOSED**（run `0009`，ACCEPT） | Owner 模型 neon（受使用者委任）於 run `0009` 逐條實測[驗收卡 v2](../05-acceptance/cards-task-002.md)全部 3 項均通過：(1) `offline-acceptance.sh` 6 組 duplex 整合測試 + 13 筆真實本機 TCP/TLS `mock_server` + `curl` 檢查全數 exit 0；(2) `helm lint` 0 failed 與 `check-chart.py` 驗證通過；(3) `cargo fmt --check`、`cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 與 `cargo test --workspace --locked --offline`（29/29：8+6+15）全數 exit 0。實測證據：[task-002-owner-acceptance-round-2.md](../04-testing/evidence/task-002-owner-acceptance-round-2.md)（實機 K8s 1.37 叢集驗證依 run `0003` 決議記為未執行並延後至 `task-007`）。勾選 `task-002` `USER VERIFIED` 並標記 `**DONE**`、`CLOSED`。 | neon |
 
 ---
 

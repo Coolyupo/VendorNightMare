@@ -1,0 +1,108 @@
+{{- if .Values.apiserver.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: platform-apiserver
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: platform-apiserver
+rules:
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, create]
+  - apiGroups: [tenancy.akuma.io]
+    resources: [tenants]
+    verbs: [get, list]
+  - apiGroups: [iam.akuma.io]
+    resources: [users]
+    verbs: [get]
+  - apiGroups: [console.akuma.io]
+    resources: [userpreferences]
+    verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-apiserver
+subjects:
+  - kind: ServiceAccount
+    name: platform-apiserver
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: platform-apiserver
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-apiserver-credentials
+  namespace: akuma-credentials
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, patch]
+{{- range $ns, $role := dict "akuma-credentials" "platform-apiserver-credentials" "kube-system" "extension-apiserver-authentication-reader" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-apiserver
+  namespace: {{ $ns }}
+subjects:
+  - kind: ServiceAccount
+    name: platform-apiserver
+    namespace: {{ $.Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $role }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: akuma:self-service
+rules:
+  - apiGroups: [console.api.akuma.io]
+    resources: [me]
+    verbs: [get, list, update]
+  - apiGroups: [tenancy.api.akuma.io]
+    resources: [projects]
+    verbs: [get, list, create]
+  - apiGroups: [iam.api.akuma.io]
+    resources: [passwordchanges]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: akuma:self-service
+subjects:
+  - kind: Group
+    apiGroup: rbac.authorization.k8s.io
+    name: system:authenticated
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: akuma:self-service
+---
+# Group writers can grant membership in admins. Bind only to trusted IAM administrators.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: akuma:iam-admin
+rules:
+  - apiGroups: [iam.akuma.io]
+    resources: [users, groups, sessions]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [iam.api.akuma.io]
+    resources: [passwordchanges]
+    verbs: [create]
+{{- end }}

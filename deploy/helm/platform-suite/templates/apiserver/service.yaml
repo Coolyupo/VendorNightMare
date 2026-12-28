@@ -1,0 +1,14 @@
+{{- if .Values.apiserver.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: platform-apiserver
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: platform-apiserver
+  ports:
+    - name: https
+      port: {{ .Values.apiserver.servicePort }}
+      targetPort: https
+{{- end }}

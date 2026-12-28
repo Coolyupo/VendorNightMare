@@ -1778,12 +1778,23 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "clap",
+ "hyper-util",
+ "k8s-openapi",
+ "kube",
+ "percent-encoding",
  "platform-api-types",
  "platform-common",
+ "rcgen",
+ "rustls",
+ "rustls-pemfile",
+ "schemars",
+ "serde_json",
  "tokio",
  "tokio-rustls",
  "tower",
  "tracing",
+ "x509-parser",
 ]
 
 [[package]]

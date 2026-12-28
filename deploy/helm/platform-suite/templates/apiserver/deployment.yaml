@@ -1,0 +1,58 @@
+{{- if .Values.apiserver.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platform-apiserver
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: {{ .Values.apiserver.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: platform-apiserver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: platform-apiserver
+    spec:
+      serviceAccountName: platform-apiserver
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: apiserver
+          image: "{{ .Values.apiserver.image.repository }}:{{ .Values.apiserver.image.tag }}"
+          imagePullPolicy: {{ .Values.apiserver.image.pullPolicy }}
+          env:
+            - name: HTTPS_PORT
+              value: {{ .Values.apiserver.targetPort | quote }}
+            - name: HEALTH_PORT
+              value: {{ .Values.apiserver.healthPort | quote }}
+          ports:
+            - name: https
+              containerPort: {{ .Values.apiserver.targetPort }}
+            - name: health
+              containerPort: {{ .Values.apiserver.healthPort }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tls
+              mountPath: /var/run/platform/tls
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: platform-apiserver-tls
+{{- end }}
