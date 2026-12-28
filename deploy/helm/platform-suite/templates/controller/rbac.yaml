@@ -1,0 +1,146 @@
+{{- if .Values.controller.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: platform-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+---
+# Least-privilege cluster permissions for Tenant/Namespace/IAM/CA reconciliation.
+# Uses `bind` limited strictly to built-in `admin`, `edit`, `view` ClusterRoles (never `escalate`
+# or `cluster-admin`). Catalog permissions are declared separately in `templates/catalog/rbac.yaml`.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: platform-controller
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: ["tenancy.akuma.io"]
+    resources: ["tenants"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["tenancy.akuma.io"]
+    resources: ["tenants/status"]
+    verbs: ["patch"]
+  - apiGroups: ["iam.akuma.io"]
+    resources: ["users", "groups"]
+    verbs: ["get", "list", "watch", "create", "patch"]
+  - apiGroups: ["iam.akuma.io"]
+    resources: ["users/status", "groups/status"]
+    verbs: ["patch"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: ["admin", "edit", "view"]
+    verbs: ["bind"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts", "resourcequotas", "limitranges"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: ["apiregistration.k8s.io"]
+    resources: ["apiservices"]
+    resourceNames:
+      - "v1alpha1.tenancy.api.akuma.io"
+      - "v1alpha1.console.api.akuma.io"
+      - "v1alpha1.iam.api.akuma.io"
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-controller
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-controller
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: platform-controller
+---
+# Leader election, Session GC, and CA/serving TLS cert management strictly in `platform-system`.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-controller-system
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+  - apiGroups: ["iam.akuma.io"]
+    resources: ["sessions"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["akuma-ca", "platform-apiserver-tls"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-controller-system
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-controller
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-controller-system
+---
+# Credential lifecycle in `akuma-credentials`: create initial admin Secret and delete orphaned
+# `user-<name>` Secrets on User deletion ONLY; never get/list/watch password hashes (S6).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-controller-credentials
+  namespace: akuma-credentials
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-controller-credentials
+  namespace: akuma-credentials
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-controller
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-controller-credentials
+{{- end }}

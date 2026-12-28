@@ -29,6 +29,7 @@ base64.workspace = true
 time.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
+axum.workspace = true
 
 [dev-dependencies]
-axum.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

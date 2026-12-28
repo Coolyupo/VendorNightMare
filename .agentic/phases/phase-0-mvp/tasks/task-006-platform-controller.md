@@ -1,7 +1,7 @@
 # Task task-006：Platform Controller、Pod Security、`admin`/`admin` 引導與 Admission Policies
 
 - **Phase**: `phase-0-mvp`
-- **Status**: `AWAITING_PLAN_APPROVAL`
+- **Status**: `CLOSED`（2026-12-28 結案 — `APPROVED` + `astra` Round-3 `REVIEWED` + Owner 模型 `neon`（受使用者委任）run `0051` 實測驗收卡 `v3` 全部 5 項通過 `USER VERIFIED`；AC3 實機 Pod Security 與 VAP 驗證依 run `0043` 裁示延後至 `task-007`）
 - **Assigned Agent**: `neon`（Planner：`opus`）
 - **Reviewer Agent**: `astra`（不得參與本 task 實作）
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)

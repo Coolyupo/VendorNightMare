@@ -1,0 +1,64 @@
+{{- if .Values.controller.enabled }}
+# Protects tenant ownership and Pod Security labels (and managed-by-tenant annotation) on managed
+# namespaces against modification by non-platform-admins (D2, S1).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: akuma-managed-namespace-labels
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["namespaces", "namespaces/status", "namespaces/finalize"]
+  variables:
+    - name: oldLabels
+      expression: "oldObject == null ? {} : oldObject.metadata.?labels.orValue({})"
+    - name: newLabels
+      expression: "object.metadata.?labels.orValue({})"
+    - name: oldAnnotations
+      expression: "oldObject == null ? {} : oldObject.metadata.?annotations.orValue({})"
+    - name: newAnnotations
+      expression: "object.metadata.?annotations.orValue({})"
+    - name: managed
+      expression: >-
+        'tenancy.akuma.io/tenant' in variables.oldLabels
+        || 'tenancy.akuma.io/tenant' in variables.newLabels
+        || 'tenancy.akuma.io/managed-by-tenant' in variables.oldAnnotations
+        || 'tenancy.akuma.io/managed-by-tenant' in variables.newAnnotations
+    - name: trusted
+      expression: >-
+        authorizer.group('tenancy.akuma.io').resource('tenants').check('update').allowed()
+        || request.userInfo.username == 'system:serviceaccount:platform-system:platform-controller'
+        || (request.operation == 'CREATE'
+            && request.userInfo.username == 'system:serviceaccount:platform-system:platform-apiserver')
+    - name: tenantUnchanged
+      expression: "variables.oldLabels[?'tenancy.akuma.io/tenant'] == variables.newLabels[?'tenancy.akuma.io/tenant']"
+    - name: managedByAnnotationUnchanged
+      expression: "variables.oldAnnotations[?'tenancy.akuma.io/managed-by-tenant'] == variables.newAnnotations[?'tenancy.akuma.io/managed-by-tenant']"
+    - name: podSecurityUnchanged
+      expression: >-
+        variables.newLabels.all(k, !k.startsWith('pod-security.kubernetes.io/')
+          || (k in variables.oldLabels && variables.oldLabels[k] == variables.newLabels[k]))
+        && variables.oldLabels.all(k, !k.startsWith('pod-security.kubernetes.io/') || k in variables.newLabels)
+  validations:
+    - expression: "!variables.managed || variables.trusted || (variables.tenantUnchanged && variables.managedByAnnotationUnchanged && variables.podSecurityUnchanged)"
+      message: "Only platform administrators may modify tenancy.akuma.io/tenant, tenancy.akuma.io/managed-by-tenant, or pod-security.kubernetes.io/* on managed namespaces"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: akuma-managed-namespace-labels
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+spec:
+  policyName: akuma-managed-namespace-labels
+  validationActions:
+    - Deny
+{{- end }}
