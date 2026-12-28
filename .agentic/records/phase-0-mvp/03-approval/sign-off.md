@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | `task-001` | Foundation: Workspace + all 5 crate skeletons, 8 CRDs (`*.akuma.io` + `Session` + CEL) + `crdgen`, `platform-common` (password/identity/CA bootstrapper), Dockerfiles, Helm skeleton, `deploy/dev` | 見原始紀錄 | 見原始紀錄 | 見原始紀錄 | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-002` | Rust Aggregated API Server (`projects`, `me`, `passwordchanges`, optional-mTLS probes, user-facing RBAC, `templates/apiserver/`) | astra | [opus v1](../01-planning/opus-plan-task-002.md) | **neon** [審查通過](../02-peer-review/neon-review-task-002-round-2.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-003` | Local-Auth & Impersonating Gateway (`Session` CRD, CSRF, `Origin` check, `*/proxy` block, rate limit/audit, WS revocation, `templates/gateway/`) | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-003` | Local-Auth & Impersonating Gateway (`Session` CRD, CSRF, `Origin` check, `*/proxy` block, rate limit/audit, WS revocation, `templates/gateway/`) | neon | [astra v1](../01-planning/astra-plan-task-003.md) | **opus** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-004` | English React Multi-Tenant Web Console (MSW-first, Dynamic Discovery, RBAC `<Can>`, Generic Explorer, Workloads + Logs/Terminal, Tenants & Users Admin) | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-005` | Service Catalog (Helm HTTP repo sync, `CatalogRelease` reconciler impersonating `akuma-catalog-deployer` SA, `web/src/features/catalog/**`) | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-006` | Platform Controller & Admission Policies (Tenant + PSA `baseline` + `akuma-catalog-deployer` SA, User/Group + Session GC + `admin`/`admin` bootstrap, `ValidatingAdmissionPolicy`) | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -34,3 +34,6 @@
 | 2026-12-28 14:39 | task-002 | CODE_REVIEW | **Reviewer：neon**，run 0007，approve：Round 2 複審 APPROVED：M1（front-proxy 驗證與 caller 解析分離）已修正，29 項測試、offline-acceptance.sh 與 Helm 檢查皆通過，無未解 Major |
 | 2026-12-28 14:40 | task-002 | HANDOFF | **Implementer：astra**，run 0008，done：已依 neon 第二輪 APPROVED 登記 REVIEWED，交付驗收卡 v2 與 walkthrough，待 Owner 驗收。 |
 | 2026-12-28 14:42 | task-002 | ACCEPT | Owner 模型 neon（受使用者委任），run 0009，approve：逐條實測驗收卡 v2 全部 3 項通過（6 組 duplex 測試、13 筆 TCP/TLS curl、Helm lint 與 chart 檢查、29 項 workspace 測試均 exit 0），已登記 USER VERIFIED 與 DONE/CLOSED |
+| 2026-12-28 15:20 | task-003 | ASSIGN | Owner 模型 neon（受使用者委任），run 0010，done：依輪替提議指派 task-003 角色：Planner=astra、Implementer=neon、Reviewer=opus |
+| 2026-12-28 15:22 | task-003 | PLAN | **Planner：astra**，run 0011，done：完成 task-003 Gateway 計畫 v1，涵蓋認證、代理、WebSocket 撤銷、Helm 權限與五項驗收草案。 |
+| 2026-12-28 15:22 | task-003 | PLAN_REVIEW | Owner 模型 neon（受使用者委任），run 0012，approve：核可 task-003 Plan v1：涵蓋全部 AC1-AC4、S2/S3/S5/S6/S7 安全邊界與最小權限 RBAC，Target Files 一致且測試可離線實測；無實機叢集時驗收卡草案第 5 項（實機 K8s 1.37 驗證）比照 task-002 記為未執行並延後至 task-007 補驗 |

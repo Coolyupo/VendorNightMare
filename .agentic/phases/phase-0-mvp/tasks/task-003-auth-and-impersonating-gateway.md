@@ -2,14 +2,15 @@
 
 - **Phase**: `phase-0-mvp`
 - **Status**: `AWAITING_PLAN_APPROVAL`
-- **Assigned Agent**: 待使用者指派（建議：Codex 或 Claude）
-- **Reviewer Agent**: 待使用者指派（不得參與本 task 實作）
+- **Assigned Agent**: neon（Implementer）
+- **Reviewer Agent**: opus
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)
-- **Plan Reference**: [antigravity-task-003-plan.md](../../../records/phase-0-mvp/01-planning/antigravity-task-003-plan.md) (`v3`)
+- **Plan Reference**: [astra-plan-task-003.md](../../../records/phase-0-mvp/01-planning/astra-plan-task-003.md) (`v1`)
 - **Sign-Off Reference**: [sign-off.md](../../../records/phase-0-mvp/03-approval/sign-off.md)
 - **Target Files**:
   - `[MODIFY] crates/platform-gateway/**`（僅編輯自身 crate `Cargo.toml` 與 `src/**`，不動根目錄 `Cargo.toml` — **D4**）
   - `[NEW] deploy/helm/platform-suite/templates/gateway/**`（Deployment、Service、Ingress、受限 `impersonate` RBAC — **C6**, **S6**）
+  - `[GENERATED] Cargo.lock`（同步 gateway crate 相依，供 Docker 的 `--locked` 建置使用）
 - **Dependencies**: `task-001`（可與 `task-002`、`task-006` 並行開發）
 
 ---
