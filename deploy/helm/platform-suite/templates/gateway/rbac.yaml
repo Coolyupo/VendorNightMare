@@ -1,0 +1,106 @@
+{{- if .Values.gateway.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: platform-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+---
+# Least-privilege ClusterRole (S6):
+# - Impersonate ONLY core users and groups (NEVER serviceaccounts).
+# - Read-only watch access to User and Group CRDs for live per-request group resolution.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: platform-gateway
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: [""]
+    resources: ["users", "groups"]
+    verbs: ["impersonate"]
+  - apiGroups: ["iam.akuma.io"]
+    resources: ["users", "groups"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-gateway
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-gateway
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: platform-gateway
+---
+# Session CR lifecycle strictly scoped to platform-system (no Secret access in platform-system).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-gateway-sessions
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: ["iam.akuma.io"]
+    resources: ["sessions"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-gateway-sessions
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-gateway
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-gateway-sessions
+---
+# Credential Secret read strictly limited to `get` in `akuma-credentials` (S6).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-gateway-credentials
+  namespace: akuma-credentials
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-gateway-credentials
+  namespace: akuma-credentials
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-gateway
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-gateway-credentials
+{{- end }}

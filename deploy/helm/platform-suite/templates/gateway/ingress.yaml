@@ -1,0 +1,50 @@
+{{- /*
+Optional TLS Ingress for platform-gateway.
+Enable via Helm `--set` flags (not enabled by default in values.yaml):
+  --set gateway.ingress.enabled=true
+  --set gateway.ingress.host=console.example.com
+  --set gateway.ingress.tlsSecretName=platform-gateway-tls
+  --set gateway.ingress.className=nginx
+
+When enabled, Deployment sets AKUMA_TRUST_PROXY_HEADERS=true and extracts the rightmost
+X-Forwarded-For entry written by the trusted Ingress controller.
+*/ -}}
+{{- if and .Values.gateway.enabled .Values.gateway.ingress .Values.gateway.ingress.enabled }}
+{{- $host := default "console.local" .Values.gateway.ingress.host }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: platform-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: platform-gateway
+    app.kubernetes.io/part-of: akuma-platform-suite
+  {{- with .Values.gateway.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.gateway.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.gateway.ingress.tlsSecretName }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      secretName: {{ .Values.gateway.ingress.tlsSecretName | quote }}
+  {{- else if .Values.gateway.ingress.tls }}
+  tls:
+    {{- toYaml .Values.gateway.ingress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: platform-gateway
+                port:
+                  number: {{ .Values.gateway.servicePort }}
+{{- end }}

@@ -1,7 +1,7 @@
 # Task task-003：多租戶認證（Local）與 K8s Impersonation Console Gateway
 
 - **Phase**: `phase-0-mvp`
-- **Status**: `AWAITING_PLAN_APPROVAL`
+- **Status**: `CLOSED`（2026-12-28 結案 — `APPROVED` + `opus` Round-2 `REVIEWED` + Owner 模型 `neon`（受使用者委任）run `0018` 實測驗收卡 `v2` 全部 5 項通過 `USER VERIFIED`；實機 K8s 1.37+ 叢集驗證依 run `0012` 決議延後至 `task-007`）
 - **Assigned Agent**: neon（Implementer）
 - **Reviewer Agent**: opus
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)
