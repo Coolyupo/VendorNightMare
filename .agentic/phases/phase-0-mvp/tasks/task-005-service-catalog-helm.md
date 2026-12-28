@@ -1,7 +1,7 @@
 # Task task-005：Service Catalog（Helm Charts — Controller Reconciler + Console UI）
 
 - **Phase**: `phase-0-mvp`
-- **Status**: `AWAITING_PLAN_APPROVAL`
+- **Status**: `CLOSED`（2026-12-28 結案 — `APPROVED` + `neon` Round-1 `REVIEWED` + Owner 模型 `neon`（受使用者委任）run `0040` 實測驗收卡 `v1` 全部 5 項通過 `USER VERIFIED`；實機叢集隔離與 `kubectl auth can-i` 依 run `0036` 裁示延後至 `task-007`）
 - **Assigned Agent**: opus
 - **Reviewer Agent**: neon
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)

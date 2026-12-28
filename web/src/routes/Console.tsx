@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { session, identify, api, projects, preference, me, password } from '../api/client';
 import { discover } from '../api/discovery';
 import { Resources } from '../features/Resources';
+import { Catalog } from '../features/catalog/Catalog';
 import { Sidebar, pages, route } from '../layouts/Sidebar';
 import { useAllowed } from '../rbac/Can';
 const listen = (fn: () => void) => {
@@ -85,7 +86,7 @@ function Workspace() {
             await api('/auth/logout', 'POST');
             identify(null);
           })}>Sign out</button></div></header><header><h1>{page}</h1><div><label htmlFor="project-select">Project</label> <select id="project-select" value={namespace || ''} onChange={e => choose(e.target.value)}>{names.map(n => <option key={n}>{n}</option>)}</select></div></header>{(err || list.error || discovery.error || profile.error) && <p role="alert">{err || String(list.error || discovery.error || profile.error)}</p>}{!!discovery.data?.errors.length && <p>Discovery unavailable for {discovery.data.errors.join(', ')}</p>}
- {adminPage && !admin ? <section>Access denied</section> : page === 'Settings' ? <section><h2>Preferences</h2><label htmlFor="theme-select">Theme</label> <select id="theme-select" value={profile.data?.preference.theme || 'system'} onChange={e => act(async () => {
+ {adminPage && !admin ? <section>Access denied</section> : page === 'Catalog' ? <Catalog key={namespace} ns={namespace || ''} /> : page === 'Settings' ? <section><h2>Preferences</h2><label htmlFor="theme-select">Theme</label> <select id="theme-select" value={profile.data?.preference.theme || 'system'} onChange={e => act(async () => {
             await preference({
               theme: e.target.value
             });

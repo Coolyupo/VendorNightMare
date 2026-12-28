@@ -1,0 +1,127 @@
+# Everyone signed in may browse the catalog; templates hold no credentials (4b).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: akuma:catalog-reader
+  labels:
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: ["catalog.akuma.io"]
+    resources: ["catalogtemplates"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: akuma:catalog-reader
+  labels:
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: Group
+    apiGroup: rbac.authorization.k8s.io
+    name: system:authenticated
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: akuma:catalog-reader
+---
+# Tenant admins and members manage releases in their own namespaces. `status` stays controller-only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: akuma:catalog-release-editor
+  labels:
+    app.kubernetes.io/part-of: akuma-platform-suite
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+rules:
+  - apiGroups: ["catalog.akuma.io"]
+    resources: ["catalogreleases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+{{- if .Values.controller.enabled }}
+---
+# Catalog permissions of the platform-controller ServiceAccount (created in templates/controller/).
+# It holds no rights on application objects: those come only from impersonating the deployer (S4).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: platform-controller-catalog
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: ["catalog.akuma.io"]
+    resources: ["catalogsources"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["catalog.akuma.io"]
+    resources: ["catalogtemplates"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: ["catalog.akuma.io"]
+    resources: ["catalogreleases"]
+    verbs: ["get", "list", "watch", "patch"]
+  - apiGroups: ["catalog.akuma.io"]
+    resources: ["catalogsources/status", "catalogreleases/status"]
+    verbs: ["patch"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["akuma-catalog-deployer"]
+    verbs: ["impersonate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-controller-catalog
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-controller
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: platform-controller-catalog
+{{- with (.Values.catalog).authSecretNames }}
+{{- range . }}
+{{- if hasPrefix "user-" . }}
+{{- fail (printf "catalog.authSecretNames must not include user password Secrets (got '%s')" .) }}
+{{- end }}
+{{- end }}
+---
+# Repository credentials: only the named Secrets, never the user password hashes next to them (S6).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: platform-controller-catalog-credentials
+  namespace: akuma-credentials
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: {{ toJson . }}
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-controller-catalog-credentials
+  namespace: akuma-credentials
+  labels:
+    app.kubernetes.io/name: platform-controller
+    app.kubernetes.io/part-of: akuma-platform-suite
+subjects:
+  - kind: ServiceAccount
+    name: platform-controller
+    namespace: {{ $.Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: platform-controller-catalog-credentials
+{{- end }}
+{{- end }}

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-export const pages = ['Workloads', 'Explorer', 'Tenants', 'Users', 'Groups', 'Settings'];
+export const pages = ['Workloads', 'Catalog', 'Explorer', 'Tenants', 'Users', 'Groups', 'Settings'];
 export const route = (page: string) => ['Tenants', 'Users', 'Groups'].includes(page) ? '/admin/' + page.toLowerCase() : '/' + page.toLowerCase();
 export function Sidebar({
   admin,
