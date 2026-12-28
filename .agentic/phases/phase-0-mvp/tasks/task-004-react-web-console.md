@@ -1,7 +1,7 @@
 # Task task-004：English React Multi-Tenant Web Console
 
 - **Phase**: `phase-0-mvp`
-- **Status**: `AWAITING_PLAN_APPROVAL`
+- **Status**: `CLOSED`（2026-12-28 結案 — `APPROVED` + `neon` Round-3 `REVIEWED` + Owner 模型 `neon`（受使用者委任）run `0033` 實測驗收卡 `v3` 全部 5 項通過 `USER VERIFIED`；真實 Gateway 與叢集整合依 plan `v1` 延後至 `task-007`）
 - **Assigned Agent**: `astra`（Planner：`opus`）
 - **Reviewer Agent**: `neon`（不得參與本 task 實作）
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)
