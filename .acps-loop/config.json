@@ -1,0 +1,42 @@
+{
+  "owner": "neon",
+  "judge": "helium",
+  "workers": ["opus", "astra", "neon"],
+  "models": {
+    "opus":   { "cli": "claude", "id": "claude-opus-5-6" },
+    "astra":  { "cli": "codex",  "id": "gpt-6.2-astra" },
+    "neon":   { "cli": "agy",    "id": "gemini-4-neon-high" },
+    "helium": { "cli": "agy",    "id": "gemini-helium-low" }
+  },
+  "limits": { "rejections": 3, "retries": 2, "phases": 5 },
+  "check_every": "5s",
+  "timing": {
+    "PHASE_PLAN": { "first_poll": "5m", "poll_every": "3m", "deadline": "30m" },
+    "PLAN":      { "first_poll": "5m",  "poll_every": "3m", "deadline": "30m" },
+    "IMPLEMENT": { "first_poll": "15m", "poll_every": "5m", "deadline": "60m" },
+    "default":   { "first_poll": "3m",  "poll_every": "2m", "deadline": "20m" }
+  },
+  "cli": {
+    "claude": {
+      "command": "claude",
+      "args": [
+        "--permission-mode", "acceptEdits",
+        "--permission-prompts", "none",
+        "--settings", "{\"sandbox\":{\"enabled\":true,\"failIfUnavailable\":true,\"autoAllowBashIfSandboxed\":true,\"allowUnsandboxedCommands\":false}}",
+        "--allowedTools", "Bash"
+      ]
+    },
+    "codex": {
+      "command": "codex",
+      "args": ["-c", "sandbox_mode=\"workspace-write\"", "-c", "approval_policy=\"never\""]
+    },
+    "agy": {
+      "command": "agy",
+      "args": [
+        "--mode", "accept-edits",
+        "--sandbox",
+        "--settings", "{\"permissions\":{\"allow\":[\"command(*)\"]}}"
+      ]
+    }
+  }
+}

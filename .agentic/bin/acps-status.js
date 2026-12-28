@@ -1,19 +1,21 @@
 #!/usr/bin/env node
 /**
- * ACPS gate summary. Default: Maintenance; pass task-M001 or a legacy phase name.
- * Exit 0: no reviewed tasks awaiting acceptance; 1: pending acceptance; 2: invalid records.
- * Read-only: a status result never grants authorization or closes a task.
+ * ACPS Three-Gate Status Summary CLI.
+ * Default scope: Maintenance (`maintenance`); pass `task-M001` or a Phase name (e.g. `phase-0-mvp`).
+ * Exit 0: no reviewed tasks awaiting acceptance; 1: pending user acceptance; 2: invalid/missing records.
+ * Read-only: status checks never modify files, grant authorization, or close tasks.
  */
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
+
 const ROOT = path.resolve(__dirname, '..');
 const TASK_ID = /^task-M\d{3,}$/;
 
 function gate(cell, keywords) {
   for (const keyword of keywords) {
-    // Require a checkbox directly before the keyword, not "Reviewer APPROVED" in a note.
+    // Require a checkbox directly before the keyword, not "Reviewer APPROVED" inside a note.
     const match = new RegExp('\\[( |x)\\]\\s*\\*{0,2}' + keyword + '(?![A-Za-z0-9_])', 'i').exec(cell);
     if (match) return match[1].toLowerCase() === 'x';
   }
@@ -53,11 +55,18 @@ function entries(dir) {
   return fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [];
 }
 
+function listAvailablePhases(recordsDir) {
+  return entries(recordsDir)
+    .filter((entry) => entry.isDirectory() && /^phase-[a-zA-Z0-9_-]+$/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+}
+
 function loadRows(root, scope) {
   const records = path.join(root, 'records');
   if (scope !== 'maintenance' && !TASK_ID.test(scope)) {
     if (!/^phase-[a-zA-Z0-9_-]+$/.test(scope)) {
-      throw new Error('請指定 maintenance、task-M001 或既有 phase 名稱。');
+      throw new Error('請指定 maintenance、task-M001 或既有 phase 名稱（例如 phase-0-mvp）。');
     }
     return readSignOff(path.join(records, scope, '03-approval', 'sign-off.md'));
   }
@@ -104,7 +113,9 @@ function main(scope = 'maintenance', root = ROOT, log = console.log) {
     const rows = loadRows(root, scope);
     log(`${scope} — ACPS 三關狀態\n`);
     if (!rows.length) {
-      log('尚無 Maintenance task；舊 Phase 請明確指定名稱查詢。');
+      const phases = listAvailablePhases(path.join(root, 'records'));
+      const hint = phases.length ? `（偵測到 Phase：${phases.join('、')}，可加參數查詢）` : '';
+      log(`尚無 Maintenance task；既有 Phase 請明確指定名稱查詢${hint}。`);
       return 0;
     }
     log('task        APPROVED REVIEWED VERIFIED DONE  名稱');

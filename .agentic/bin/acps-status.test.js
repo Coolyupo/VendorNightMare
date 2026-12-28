@@ -11,7 +11,6 @@ function fixture(t) {
   const tempRoot = path.resolve(os.tmpdir());
   const root = fs.mkdtempSync(path.join(tempRoot, 'acps-status-'));
   t.after(() => {
-    // Only remove this test's freshly-created directory, never a computed parent.
     assert.equal(path.dirname(path.resolve(root)), tempRoot);
     assert.ok(path.basename(root).startsWith('acps-status-'));
     fs.rmSync(root, { recursive: true, force: true });
@@ -44,12 +43,14 @@ const unsigned = '[ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED';
 const pending = '[x] APPROVED · [x] REVIEWED (Reviewer APPROVED) · [ ] USER VERIFIED';
 const complete = '[x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE**';
 
-test('default Maintenance starts empty without selecting a historical phase', (t) => {
+test('default Maintenance starts empty without auto-selecting a Phase and hints available Phases', (t) => {
   const f = fixture(t);
-  f.write('records/phase-3-studio/03-approval/sign-off.md', row('task-314', pending));
-  assert.equal(f.run().code, 0);
-  assert.match(f.run().output, /尚無 Maintenance task/);
-  assert.equal(f.run('phase-3-studio').code, 1);
+  f.write('records/phase-1-core/03-approval/sign-off.md', row('task-101', pending));
+  const res = f.run();
+  assert.equal(res.code, 0);
+  assert.match(res.output, /尚無 Maintenance task/);
+  assert.match(res.output, /phase-1-core/);
+  assert.equal(f.run('phase-1-core').code, 1);
 });
 
 test('pending acceptance is reported without changing files or blocking unrelated tasks', (t) => {
@@ -121,11 +122,11 @@ test('a task sign-off must contain exactly its own row and all gates', (t) => {
   }
 });
 
-test('legacy numeric IDs and the original approval keyword remain supported', (t) => {
+test('Phase Track numeric IDs and alternative approval keyword remain supported', (t) => {
   const f = fixture(t);
-  f.write('records/phase-3-studio/03-approval/sign-off.md',
-    row('task-314', '[x] **使用者要求開立（依指示）** · [x] REVIEWED · [x] USER VERIFIED · **DONE**'));
-  assert.equal(f.run('phase-3-studio').code, 0);
+  f.write('records/phase-1-core/03-approval/sign-off.md',
+    row('task-101', '[x] **使用者要求開立（依指示）** · [x] REVIEWED · [x] USER VERIFIED · **DONE**'));
+  assert.equal(f.run('phase-1-core').code, 0);
 });
 
 test('scope paths cannot escape the records directory', (t) => {

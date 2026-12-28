@@ -4,6 +4,7 @@
 - Planner：[Agent]
 - 日期 / 版本：[YYYY-MM-DD] / v1
 - Task：[`.agentic/maintenance/tasks/task-MNNN-<slug>.md`]
+- Git 調查基線：[Base Commit `git rev-parse --short HEAD`；工作區 `git status` 未提交檔案說明]
 - 狀態：待使用者核可；執行 Agent 待使用者指派
 
 ## 需求理解與調查
@@ -30,7 +31,7 @@
 
 - 測試命令、環境與驗收條件對應：
 - 實機 / 整合驗證、必要資料與未測限制：
-- 風險、資料副作用與必要回復方式：
+- 風險、資料副作用與 Git 回退／回復方式：
 
 ## 驗收卡草案
 
@@ -46,3 +47,5 @@
 - 版本變更：[v1 初稿；後續列差異與是否影響已核可範圍]
 
 核可、指派及其證據統一記在 `../03-approval/sign-off.md`，本文件不自行標為通過。
+
+<!-- planning complete -->

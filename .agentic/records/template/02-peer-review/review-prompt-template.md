@@ -1,46 +1,46 @@
-# Review Request 範本（貼給 Reviewer Agent 用）
+# Review Request 範本（Phase Track 呼叫獨立 Reviewer Agent 用）
 
-本範本保留給既有 Phase task；Maintenance 新任務使用 `.agentic/maintenance/template/review-request-template.md`。
+> **適用範圍**：階段性開發期（Phase Track）。常態維護期（Maintenance Track）請改用 `.agentic/maintenance/template/review-request-template.md`。
 
-實作者每完成一個任務就複製本範本到 `.agentic/records/phase-X/02-peer-review/review-request-task-XXX.md`，
-填好「建議 Reviewer」「要讀的檔案」與「審查重點」。使用者指定 Reviewer 後把整段貼給他。
-
-> Phase 1 的 Reviewer 固定是 Antigravity（gemini-3.8-flash）。**Phase 2 起 Reviewer 在任務結束當下決定**：
-> 實作者在下方寫「建議 Reviewer」，使用者拍板；唯一硬規則是 Reviewer ≠ 實作者。
-> 審查檔命名 `<reviewer>-review-task-XXX.md`（`antigravity-`／`claude-`／`opus5-`／`grok-`／`codex-`）。
+實作 Agent 完成實作與測試後，複製本範本至 `.agentic/records/phase-X/02-peer-review/review-request-task-XXX.md`，填妥待審版本 Git 基線、必讀檔案與審查重點，並確保末行保留 `<!-- review complete -->`。Reviewer 必須是由使用者指派、**未參與本 task 實作的另一位 Agent**。
 
 ---
 
-**建議 Reviewer：** <Agent 名稱> —— <一句理由，例如「後端契約增量，找寫過 Phase 1 後端的 Opus」>
+- **Phase / Task**：`phase-X` / `task-XXX`
+- **實作者**：`<Author Agent>`
+- **Reviewer**：`<使用者指派之 Reviewer Agent；未指派時列建議人選與理由>`
+- **核可 Plan 版本**：`<v1 連結>`
+- **待審 Git 基線與差異**：`Base Commit <hash>`；以 `git status` 與 `git diff` 核對變更（若有並行未提交檔案請明確區分）
 
 ```text
-你是本任務的 Reviewer（<Agent 名稱>）。請先讀你的規則檔（.agents/AGENTS.md、CLAUDE.md、GROK.md 之一）與
-.agentic/README.md 了解 ACPS 流程；這一輪你的角色是審查，不是實作 —— 不要修改任何程式碼或任務檔。
+你是本任務的獨立 Code Reviewer（<Reviewer Agent>）。請先讀你的規則檔與 .agentic/README.md；
+本輪你的角色僅限 Code Review，請勿修改任何產品程式碼、任務檔或 sign-off.md。
 
-【本次審查】Phase: phase-X ／ Task: task-XXX ／ 實作者: <agent>
-
-【先跑】node .agentic/bin/acps-status.js phase-X，把輸出貼在審查檔最上方（純資訊，不影響結論）。
+【先跑狀態檢查】
+執行 `npm run acps:status -- phase-X`（或 `node .agentic/bin/acps-status.js phase-X`），
+將輸出放在審查檔最上方作為背景參考（退出碼不直接決定審查結論）。
 
 【必讀（依序）】
-1. .agentic/phases/phase-X/spec.md（契約，尤其是 <相關章節>）
-2. .agentic/phases/phase-X/tasks/task-XXX-*.md（任務邊界與 checklist）
-3. .agentic/records/phase-X/04-testing/<agent>-report-task-XXX.md（實作者的測試報告）
-4. 程式碼：<檔案清單>
-5. 測試：<檔案清單>
+1. .agentic/phases/phase-X/spec.md（介面契約與檔案邊界）
+2. .agentic/phases/phase-X/tasks/task-XXX-*.md（任務範圍與進度）
+3. .agentic/records/phase-X/01-planning/<author>-plan-task-XXX.md（使用者核可之 Plan）
+4. .agentic/records/phase-X/03-approval/sign-off.md（核可與指派依據）
+5. .agentic/records/phase-X/04-testing/<author>-report-task-XXX.md（實測報告）
+6. 實際變更檔案與測試（請執行 `git diff` 逐行核對）：<檔案清單>
 
 【審查重點】
-- 契約符合度：函式簽章、API 路徑、資料欄位是否與 spec 逐條一致；有無自行發明的平行介面
-- 邊界：是否只動了任務檔 Target Files 列出的檔案（允許的一行跨界有沒有記進任務檔）
-- 正確性與邊角案例：<本任務特有的風險點>
-- 安全：金鑰是否會進 log / 回應 / DB 明文；子行程參數是否可被注入；路徑是否可穿越；上傳是否驗檔頭
-- 測試充分性：關鍵路徑有沒有測試；測試是否只驗自己該驗的（不環境相依）；報告裡的數字是不是實測
-- 可維護性：SOLID、註解是否寫「為什麼」、是否有重複邏輯
+- 契約與計畫符合度：API 簽章、資料結構、行為是否與 spec.md 及核可 Plan 一致
+- 模組邊界與 Git 乾淨度：是否僅修改核可之 Target Files，並保留他人未提交變更
+- 正確性、邊界條件與退化風險：<本任務特有風險點>
+- 安全性：機密不進日誌／明文、輸入驗證、路徑與子行程參數安全
+- 測試證據：關鍵路徑是否有實測數據，Mock 與實機限制是否誠實標註
 
-【輸出】
-把結果寫到 .agentic/records/phase-X/02-peer-review/<reviewer>-review-task-XXX.md，
-格式照 .agentic/records/template/02-peer-review/review-template.md。
-每個問題要附：檔案路徑:行號、問題描述、為什麼重要、建議修法。
-Major = 不修會出錯/違反契約/安全問題；Minor = 品質建議。
-最後只能二選一：APPROVED 或 REQUEST_CHANGES。不要客套，找不到問題就明說找不到。
-使用者驗收欄不要代勾：驗收由使用者在對話中回覆、實作者落筆，Reviewer 不參與。
+【輸出要求】
+依 .agentic/records/template/02-peer-review/review-template.md 寫入
+.agentic/records/phase-X/02-peer-review/<reviewer>-review-task-XXX.md（複審加 -round-N）。
+每條問題須附 `path:line`、問題描述、影響與建議修法，區分 Major（阻擋）與 Minor。
+Verdict 僅限 APPROVED 或 REQUEST_CHANGES（有未解 Major 不得 APPROVED）。
+檔案末行請務必放上 `<!-- review complete -->` 定稿標記；切勿代勾 sign-off.md。
 ```
+
+<!-- review complete -->

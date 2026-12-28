@@ -1,63 +1,132 @@
 # Agent-Cooperative Project Specification (ACPS)
 
-ACPS 保存需求、規格（SPEC）、規劃（Plan）、核可（Sign-Off）、實作、獨立 Code Review 與使用者實機驗收紀錄，讓不同 Agent（**Antigravity**、**Claude**、**Codex** 等）能安全分工並接手同一個任務。
+ACPS（Agent-Cooperative Project Specification）是一套多廠牌 AI Coding Agent（如 Claude Code、Antigravity / Gemini、Codex、Grok、Kiro 等）協作規範。透過標準化的目錄結構、Git 版本基線參照、獨立 Code Review 與三關卡簽核紀錄，讓不同 Agent 能在同一份專案上安全並行開發或無縫接手同一個任務，並由**使用者掌握唯一的規劃核可權與實機驗收權**。
 
-## 目前流程：Phase Track — `phase-0-mvp`（Stage 1 MVP）
+詳細的互動流程與架構圖示請見專案根目錄 [README.md](../README.md)。若需瀏覽所有留存紀錄與規範，可直接以瀏覽器開啟 `.agentic/index.html`（**ACPS Files Record** 文檔閱讀器）。
 
-**專案目前處於 `phase-0-mvp`（Custom Kubernetes Management Suite — Stage 1 MVP）開發階段。**
-所有參與本專案的 Agent（含 Antigravity、Claude、Codex）均依循 Phase Track 流程協作；Maintenance Track 保留供日後系統上線進入維護期後使用。
+---
 
-**Phase SPEC & Task 建檔 → Planning → 使用者核可 Plan 並指派執行 / 審查 Agent → 實作與測試 → 另一位獨立 Agent Code Review → 交付驗收卡 → 使用者實機驗收通過 → Task 結案。**
+## 🛤️ 雙軌生命週期架構（Dual-Track Lifecycle）
 
-- Plan 僅由使用者審閱與核可；`02-peer-review/` 僅存放實作完成後的獨立 Code Review（不進行 Agent 之間的 Plan Peer Review）。
-- 每項 Task 皆須依序通過三道獨立關卡：`APPROVED`（Plan 核可且已指派執行者）、`REVIEWED`（未參與實作之獨立 Reviewer 給出 `APPROVED`）、`USER VERIFIED`（使用者實機驗收整張驗收卡通過），三關皆備方可標記 `DONE`。
+ACPS 依專案演進階段分為兩條互補軌道：
 
-## 目錄結構
+![ACPS 專案雙軌生命週期演進架構](assets/01-dual-track-lifecycle.svg)
+
+1. **Phase Track（階段性開發軌：`phase-0-mvp`、`phase-1-...`）**
+   - **適用時機**：專案初期建置或大型架構里程碑，需要多個任務共用預先定義的介面契約（`spec.md`）進行並行／分波（Wave）開發。
+   - **核心特徵**：以 `phases/phase-X/spec.md` 作為共用 API、Schema、型別與 Mock 的單一契約依據；同一 Phase 的各 `task-NNN` 共用一份 `records/phase-X/03-approval/sign-off.md` 追蹤三關狀態。
+2. **Maintenance Track（常態維護軌：`maintenance`）**
+   - **適用時機**：當階段性開發（`phase-0` ~ `phase-N`）告一段落，進入常態性的功能擴充、細節調整與 Bug 修正階段（使用者宣告進入 Maintenance Track 後啟用）。
+   - **核心特徵**：以獨立任務 `task-M001`、`task-M002`… 持續遞增編號，**不再建立新的編號 Phase，也不另開新的 Phase SPEC**（既有 `phases/phase-X/spec.md` 保留作為相容性基準，契約增量直接寫於該 task 與核可的 plan）。每個 task 擁有獨立的 `records/maintenance/task-MNNN/` 與專屬 `sign-off.md`。
+   - **作業細則**：進入常態維護期或接手 `task-MNNN` 時，所有 Agent 必須先閱讀 [Maintenance Track 作業規範](maintenance/README.md)。
+
+---
+
+## 📂 核心目錄結構
 
 ```text
 .agentic/
-├── README.md
-├── bin/                                    # agent-sync.js、acps-status.js
-├── config/                                 # 各 Agent 指示來源（antigravity / claude / codex / ...）
-├── phases/
-│   ├── phase-0-mvp/                        # 目前有效：Stage 1 MVP
-│   │   ├── spec.md                         # 單一架構與介面契約來源（支援並行開發與 Mock）
-│   │   └── tasks/                          # task-001-<slug>.md ~ task-NNN-<slug>.md
-│   └── template/                           # Phase SPEC / Task 範本
-├── records/
-│   ├── phase-0-mvp/                        # 目前有效 Phase 的完整執行紀錄
-│   │   ├── 01-planning/                    # <planner>-plan.md / <planner>-task-NNN-plan.md
-│   │   ├── 02-peer-review/                 # review-request.md、<reviewer>-review-on-<author>-task-NNN.md
-│   │   ├── 03-approval/                    # sign-off.md（三關 checkbox 唯一來源）
-│   │   ├── 04-testing/                     # <implementer>-task-NNN-report.md、evidence/
-│   │   └── 05-acceptance/                  # task-NNN-acceptance-card.md、walkthrough.md
-│   └── template/                           # 共用 plan / review / testing / acceptance 範本
-└── maintenance/                            # 保留供未來上線維護期使用（目前非主要軌道）
+├── README.md                    # ACPS 雙軌規範總覽（本文件）
+├── index.html                   # ACPS Files Record 本地文檔閱讀與自動索引器
+├── assets/                      # 純原生 SVG 流程圖與四方協作演練圖檔（01~06.svg）
+├── bin/
+│   ├── acps-status.js           # 三關卡（APPROVED / REVIEWED / USER VERIFIED）狀態檢查 CLI
+│   ├── acps-status.test.js      # acps-status 單元測試套件
+│   └── agent-sync.js            # 掛載／存回各家 Agent 規則檔與 acps-session Skill
+├── config/                      # 各廠牌 Agent 原生規則來源（透過 agent:sync 掛載至工作區）
+│   ├── claude/CLAUDE.md
+│   ├── antigravity/AGENTS.md
+│   ├── codex/AGENTS.md
+│   ├── grok/GROK.md
+│   ├── kiro/KIRO.md
+│   └── generic/instructions.md
+├── skills/
+│   └── acps-session/SKILL.md    # 跨廠牌通用 ACPS 開工與角色作業程序 Skill
+├── phases/                      # 【Phase Track】階段性開發規格與任務
+│   ├── template/                # 新 Phase 初始化範本（spec.md、tasks/task-template.md）
+│   └── phase-0-mvp/             # 初始範例 Phase
+├── maintenance/                 # 【Maintenance Track】常態維護規範與任務
+│   ├── README.md                # Maintenance Track 完整作業規範
+│   ├── template/                # task、plan、sign-off、review-request 範本
+│   └── tasks/                   # task-M001-<slug>.md 起持續遞增
+└── records/                     # 跨 Agent 交接與審計歷史紀錄
+    ├── maintenance-backlog.md   # 使用者裁示延後之待辦來源（不等於自動核可實作）
+    ├── template/                # 共用與 Phase 紀錄範本（01-planning ~ 05-acceptance）
+    ├── phase-0-mvp/             # 各 Phase 的規劃、Code Review、簽核、測試與驗收紀錄
+    └── maintenance/             # 各 Maintenance task 的獨立完整紀錄（task-M001/...）
 ```
 
-## 共用協作規則
+---
 
-- **核可與指派**：只有使用者能核可 Plan、指派執行 Agent 與指定 Reviewer Agent；Planning Agent 不自動成為執行者，未取得核可與指派前不得撰寫產品程式碼。
-- **獨立審查**：Reviewer 必須是**未參與該 task 實作的另一位 Agent**（例如 Antigravity、Claude、Codex 交叉審查）。Review request 與 Review 檔末行固定加上 `<!-- review complete -->` 作為定稿標記。
-- **檔案邊界與單一寫入者**：只修改核可 task 的 Target Files；共用檔（如根目錄 `Cargo.toml`）同時間只能有一位 writer。擴大範圍或變更介面契約須更新 `spec.md` / plan 並取得使用者核可。
-- **保留他人變更**：保留工作區內其他 task、使用者或 Agent 的未提交變更，記錄接手基線與本次差異。
-- **Mock 與實機驗收區隔**：前置依賴尚未完成時可依 `spec.md` 契約建立 mock 並行開發，但 mock 測試不可充當實機整合或使用者驗收證據。
-- **誠實回報測試**：只回報實際觀察到的測試結果；使用者回報須註明來源，未執行項目須明列。
+## 🔖 Git 版本基線與新階段開工提醒（強制參照 Git）
 
-## 狀態查詢
+ACPS **強制參照 Git** 作為跨 Agent 協作的版本基線與差異依據：
+
+1. **新 Phase／軌道切換開工前 Commit 閘門（必須提醒使用者）**：
+   - 每次準備開啟**新 Phase**（例如由 `phase-0-mvp` 進入 `phase-1`，或由 Phase Track 切換進入 `Maintenance Track`）開工前，接收任務的 Agent **必須先執行 `git status` 檢查工作區，並主動提醒使用者先完成 `git commit`**，確保上一階段成果已完整入庫、版本零落差且隨時可安全回退（Clean Rollback Point）。
+2. **任務基線與差異核對**：
+   - 開工前必須透過 `git rev-parse HEAD`、`git status` 與 `git diff` 記錄**接手基線（Base Commit 與既有未提交變更）**。
+   - 交付測試報告與獨立 Code Review 時，必須以 `git diff`（搭配變更檔案清單；若有並行未提交檔案則輔以檔案雜湊區分）呈現本次實際修改範圍，不得將他人尚未提交的變更算入自身成果。
+3. **版控寫入權限**：
+   - Agent 應積極使用唯讀 Git 指令（`git status`、`git diff`、`git log`、`git rev-parse HEAD`）掌握精確基線。
+   - 實際建立提交（`git commit`）、推送（`git push`）、分支切換或破壞性回退（`git reset` / `git checkout --`）預設由使用者執行，或於使用者明確指示後執行。
+
+---
+
+## 🤝 標準協作關卡（6-Stage Protocol）
+
+無論處於 Phase Track 或 Maintenance Track，每個開發任務均須依序通過以下關卡，嚴禁跳關：
+
+### 1. Planning（調查與規劃）
+- **動作**：實作前先調查程式碼與 Git 現況，撰寫實作計畫（Target Files、介面／契約變更、步驟、測試與驗收卡草案）。
+- **產出**：
+  - Phase Track：`.agentic/records/phase-X/01-planning/<agent>-plan-task-NNN.md`
+  - Maintenance Track：`.agentic/records/maintenance/task-MNNN/01-planning/<agent>-plan.md`（建單時同步建立任務檔與未勾選的 `sign-off.md`）
+- **定稿標記**：檔案末行必須加上 `<!-- planning complete -->`；未標記者一律視為草稿。
+
+### 2. User Plan Approval & Assignment（使用者核可與指派）
+- **動作**：**Plan 僅由使用者審閱核可**（不安排其他 Agent 互審 Plan）。使用者核可特定 Plan 版本並指派執行 Agent 後，由 Agent 將核可原話／摘要、日期與版本寫入 `03-approval/sign-off.md` 並勾選 `[x] APPROVED`。
+- **閘門**：必須同時具備「Plan 核可」與「執行 Agent 指派」才可動工改寫產品程式碼。
+
+### 3. Implementation（邊界內實作）
+- **動作**：記錄 Git 基線後，僅修改已核可的 `Target Files`。共用檔案同時間只能有一位 writer；相依模組尚未完成時依 `spec.md` 或核可契約建立 Mock，不跨界改寫他人負責檔案。
+- **範圍變更**：若需擴大需求、新增 Target Files 或變更契約，必須更新 Plan 版本並退回等待使用者重新核可。
+
+### 4. Testing（實測驗證）
+- **動作**：依專案／子專案文件執行單元測試、型別檢查、Linter 與整合測試。
+- **產出**：`04-testing/<agent>-report*.md`（含執行目錄、命令、Exit Code、Git 基線與差異、實測結果及未測限制；Mock 測試不得冒充實機整合結果）。
+
+### 5. Independent Code Review（跨 Agent 獨立審查）
+- **動作**：執行 Agent 建立 `02-peer-review/review-request*.md`（末行標記 `<!-- review complete -->`）。由使用者指派**另一位未參與該 task 實作的 Agent** 對照核可 Plan、`git diff` 實際差異與測試證據進行審查。
+- **產出**：`02-peer-review/<reviewer>-review*.md`（複審用 `-round-N.md`，末行標記 `<!-- review complete -->`）。
+- **規則**：Finding 須附 `path:line`、影響與修法建議，分 `Major`（阻擋）與 `Minor`。結論僅限 `APPROVED` 或 `REQUEST_CHANGES`（有未解 Major 不得 APPROVED）。Reviewer 只寫審查檔，不改產品程式、任務檔或 `sign-off.md`。通過後由執行 Agent 登記 `[x] REVIEWED`；若審查後又修改產品程式或測試，原 `REVIEWED` 自動失效，須覆測並送差異複審。
+
+### 6. User Acceptance（驗收卡與使用者實機驗收）
+- **動作**：Review `APPROVED` 後，執行 Agent 產出 `05-acceptance/acceptance-card.md` 與 `walkthrough.md`，並在對話最後貼出 **3～5 條「動作 → 可觀察結果」的驗收卡**（包含磁碟／資料庫副作用）。
+- **結案**：使用者於對話中明確回覆整張驗收卡實機通過後，執行 Agent 記錄原話、日期與卡片版本至 `sign-off.md`，勾選 `[x] USER VERIFIED`，確認三關齊全後補上 `· **DONE**`（Maintenance task 設為 `CLOSED`）。使用者無須手動編輯任何 Markdown。
+
+---
+
+## 📊 狀態檢查與工具指令
 
 ```bash
-node .agentic/bin/acps-status.js phase-0-mvp   # 查詢目前有效 Phase（phase-0-mvp）三關狀態
-node .agentic/bin/acps-status.js               # 查詢 Maintenance Track（若未來啟用）
+# 檢查三關狀態（預設檢查 Maintenance；若尚無 Maintenance task 會提示可查詢之 Phase）
+npm run acps:status
+npm run acps:status -- task-M001       # 查詢單一 Maintenance task
+npm run acps:status -- phase-0-mvp     # 查詢指定 Phase
+
+# 執行 ACPS 狀態工具單元測試
+npm run acps:test
+
+# 切換啟用指定 Agent 規則檔與 acps-session Skill
+npm run agent:sync -- --agent <claude|antigravity|codex|kiro|grok|generic>
+
+# 將工作區已修改的規則檔／Skill 存回 .agentic/
+npm run agent:sync -- --save
+
+# 清除工作區根目錄已掛載的規則檔與 Skill
+npm run agent:sync -- --clean
 ```
 
-狀態工具僅為唯讀摘要，不會授權、驗收或自動結案。退出碼 `0` 表示無已審未驗收項目、`1` 表示等待使用者驗收、`2` 表示紀錄缺失或不一致。
-
-## Agent 設定同步
-
-```bash
-node .agentic/bin/agent-sync.js --agent <antigravity|claude|codex|kiro|grok|generic>
-node .agentic/bin/agent-sync.js --save
-```
-
-`--agent` 會移除其他已掛載設定再啟用指定 Agent；修改已掛載設定後用 `--save` 寫回 `.agentic/config/`。修改 `.agentic/config/` 來源設定時，也請同步更新任何已掛載的根目錄副本。
+- `acps:status` 為唯讀摘要工具，不會自動授權或結案。退出碼 `0` 表示無「已審查待驗收」項目；`1` 表示有任務等待使用者實機驗收（屬提醒性質，不阻擋無相依的其他已核可任務）；`2` 表示紀錄缺失或關卡邏輯不一致（如未核可卻已審查、未滿三關卻標記 DONE）。
+- Grok 除根目錄 `GROK.md` 外亦會自動讀取 `.grok/rules/*.md`；執行 `agent:sync` 處理 `grok` 時會自動保持 `.grok/rules/GROK.md` 與 `.agentic/config/grok/GROK.md` 同步。
