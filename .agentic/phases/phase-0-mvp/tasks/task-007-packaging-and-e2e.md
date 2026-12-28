@@ -2,15 +2,16 @@
 
 - **Phase**: `phase-0-mvp`
 - **Status**: `AWAITING_PLAN_APPROVAL`
-- **Assigned Agent**: 待使用者指派
-- **Reviewer Agent**: 待使用者指派（不得參與本 task 實作）
+- **Assigned Agent**: opus
+- **Reviewer Agent**: neon
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)
-- **Plan Reference**: [antigravity-task-007-plan.md](../../../records/phase-0-mvp/01-planning/antigravity-task-007-plan.md) (`v3`)
+- **Plan Reference**: [astra-plan-task-007.md](../../../records/phase-0-mvp/01-planning/astra-plan-task-007.md) (`v1`)
 - **Sign-Off Reference**: [sign-off.md](../../../records/phase-0-mvp/03-approval/sign-off.md)
 - **Target Files**:
-  - `[NEW] deploy/helm/platform-suite/templates/preflight/**`（檢查 `kube-system/extension-apiserver-authentication` 含 `requestheader-client-ca-file` 之 Helm pre-install hook — **D8**）
-  - `[MODIFY] deploy/helm/platform-suite/values.yaml`、`NOTES.txt`（收尾參數與最小權限 RBAC 盤點）
-  - `[NEW] tests/e2e/**`（跨角色 API + Playwright E2E，涵蓋 `admin` vs `alice`、PSA、NetworkPolicy 實機連通性阻擋 `team-b`→`team-a` — **S9**、`*/proxy` 阻擋、WebSocket 撤銷與 Helm Service Catalog）
+  - `deploy/helm/platform-suite/templates/preflight/`（pre-install Job、暫用 RBAC 與相關模板）
+  - `deploy/helm/platform-suite/values.yaml`（preflight 映像與執行設定）
+  - `deploy/helm/platform-suite/templates/NOTES.txt`（安裝後檢查、TLS 與 E2E 入口）
+  - `tests/e2e/`（runner、API 與 Playwright 情境、RBAC 矩陣、fixture、操作文件）
 - **Dependencies**: `task-001`–`task-006` 全部完成
 
 ---

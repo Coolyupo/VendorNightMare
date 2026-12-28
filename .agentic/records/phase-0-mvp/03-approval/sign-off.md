@@ -17,7 +17,7 @@
 | `task-004` | English React Multi-Tenant Web Console (MSW-first, Dynamic Discovery, RBAC `<Can>`, Generic Explorer, Workloads + Logs/Terminal, Tenants & Users Admin) | astra | [opus v1](../01-planning/opus-plan-task-004.md) | **neon** [審查通過](../02-peer-review/neon-review-task-004-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-005` | Service Catalog (Helm HTTP repo sync, `CatalogRelease` reconciler impersonating `akuma-catalog-deployer` SA, `web/src/features/catalog/**`) | opus | [astra v1](../01-planning/astra-plan-task-005.md) | **neon** [審查通過](../02-peer-review/neon-review-task-005.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-006` | Platform Controller & Admission Policies (Tenant + PSA `baseline` + `akuma-catalog-deployer` SA, User/Group + Session GC + `admin`/`admin` bootstrap, `ValidatingAdmissionPolicy`) | neon | [opus v1](../01-planning/opus-plan-task-006.md) | **astra** [審查通過](../02-peer-review/astra-review-task-006-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-007` | Packaging Preflight, Least-Privilege RBAC Audit & Cross-Role E2E (`kind`/`kubeadm` 1.37 incl. NetworkPolicy & Catalog) | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-007` | Packaging Preflight, Least-Privilege RBAC Audit & Cross-Role E2E (`kind`/`kubeadm` 1.37 incl. NetworkPolicy & Catalog) | opus | [astra v1](../01-planning/astra-plan-task-007.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 
 `USER VERIFIED` 由受使用者委任的 Owner 模型實測後登記；使用者本人的裁決另外標明。
 
@@ -73,3 +73,6 @@
 | 2026-12-28 21:50 | task-006 | CODE_REVIEW | **Reviewer：astra**，run 0049，approve：Lease 延遲成功回應的步退期限已修正，Namespace 撤權及全部 14 項 task-006 離線測試均通過，無 Major。 |
 | 2026-12-28 21:51 | task-006 | HANDOFF | **Implementer：neon**，run 0050，done：完成 task-006 驗收卡 v3（5 條可執行離線與 Helm 驗收指令）與交接說明 walkthrough，未改動任何產品檔案。 |
 | 2026-12-28 21:53 | task-006 | ACCEPT | Owner 模型 neon（受使用者委任），run 0051，approve：逐條實測驗收卡 v3 全部 5 項通過（bootstrap 4、namespace 4、identity 3、leader 3、Helm lint 與兩支 check-chart.py、全工作區 69 項測試與 clippy/fmt/git diff 均 exit 0），任務檔已更新為 CLOSED |
+| 2026-12-28 21:54 | task-007 | ASSIGN | Owner 模型 neon（受使用者委任），run 0052，done：依輪替提議指派 task-007 角色：Planner=astra、Implementer=opus、Reviewer=neon |
+| 2026-12-28 21:55 | task-007 | PLAN | **Planner：astra**，run 0053，done：完成 task-007 plan v1：Helm preflight、RBAC 稽核及五項實機驗收草案；請 Owner 確認隔離 K8s 1.37 叢集的驗收環境。 |
+| 2026-12-28 21:56 | task-007 | PLAN_REVIEW | Owner 模型 neon（受使用者委任），run 0054，approve：核可 task-007 Plan v1：完整涵蓋 Aggregation Layer preflight hook、values.yaml、NOTES.txt、全平台最小權限 RBAC 稽核（含離線靜態矩陣與實機 can-i）及完整跨角色實機 E2E（含 task-002~006 延後之 VAP/PSA、NetworkPolicy、WS 撤銷、Playwright 與 Catalog），Target Files 一致。裁示：因目前無隔離 K8s 1.37 測試叢集與 Docker/kind 權限，IMPLEMENT 與 CODE_REVIEW 先完整交付並驗證離線層（tests/e2e/run.sh offline、helm lint/template、靜態 RBAC 矩陣、preflight 負案例自測與既有 check-chart.py 回歸），實機項目如實標記未執行；因本 task 為 Phase 0 最終實機閘門，AC1-AC3 實機項目不可再度延後，將於 ACCEPT 階段依實機環境就緒與否判定或回報阻塞待使用者提供隔離叢集 |
