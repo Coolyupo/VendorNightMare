@@ -2,15 +2,21 @@
 
 - **Phase**: `phase-0-mvp`
 - **Status**: `AWAITING_PLAN_APPROVAL`
-- **Assigned Agent**: 待使用者指派
-- **Reviewer Agent**: 待使用者指派（不得參與本 task 實作）
+- **Assigned Agent**: opus
+- **Reviewer Agent**: neon
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)
-- **Plan Reference**: [antigravity-task-005-plan.md](../../../records/phase-0-mvp/01-planning/antigravity-task-005-plan.md) (`v3`)
+- **Plan Reference**: [astra-plan-task-005.md](../../../records/phase-0-mvp/01-planning/astra-plan-task-005.md) (`v1`)
 - **Sign-Off Reference**: [sign-off.md](../../../records/phase-0-mvp/03-approval/sign-off.md)
 - **Target Files**:
-  - `[NEW] crates/platform-controller/src/reconcilers/catalog.rs`、`[MODIFY] crates/platform-controller/src/main.rs`（僅在 `task-006` 交付後註冊）
-  - `[NEW] web/src/features/catalog/**`、`[MODIFY] web/src/routes/**`、`web/src/layouts/Sidebar.tsx`（僅在 `task-004` 交付後註冊）
-  - `[NEW] deploy/helm/platform-suite/templates/catalog/**`（`CatalogTemplate` 唯讀 ClusterRole 與 `CatalogRelease` `aggregate-to-admin/edit` ClusterRole）
+  - `crates/platform-controller/Cargo.toml`（controller 自身依賴）
+  - `Cargo.lock`（同步 controller 相依，配合 Docker 的 `--locked`）
+  - `crates/platform-controller/src/main.rs`（task-006 啟動入口的 Catalog 註冊）
+  - `crates/platform-controller/src/reconcilers/mod.rs`（模組註冊）
+  - `crates/platform-controller/src/reconcilers/catalog.rs`（同步、部署、清理與 Rust fixture 測試）
+  - `web/src/features/catalog/`（介面、測試與 MSW fixture）
+  - `web/src/routes/Console.tsx`（掛載功能）
+  - `web/src/layouts/Sidebar.tsx`（導航入口）
+  - `deploy/helm/platform-suite/templates/catalog/`（RBAC 與 Catalog 使用說明）
 - **Dependencies**: `task-006`、`task-004`（實機整合另依賴 `task-003`；**不再修改 `platform-apiserver`** — **4b**）
 
 ---
