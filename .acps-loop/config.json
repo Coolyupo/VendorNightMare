@@ -1,10 +1,10 @@
 {
   "owner": "neon",
   "judge": "helium",
-  "workers": ["opus", "astra", "neon"],
+  "workers": ["opus", "sol", "neon"],
   "models": {
     "opus":   { "cli": "claude", "id": "claude-opus-5-6" },
-    "astra":  { "cli": "codex",  "id": "gpt-6.2-sol" },
+    "sol":  { "cli": "codex",  "id": "gpt-6.2-sol" },
     "neon":   { "cli": "agy",    "id": "gemini-4-neon-high" },
     "helium": { "cli": "agy",    "id": "gemini-helium-low" }
   },
