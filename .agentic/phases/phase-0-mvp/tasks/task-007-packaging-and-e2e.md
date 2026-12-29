@@ -5,13 +5,12 @@
 - **Assigned Agent**: opus
 - **Reviewer Agent**: neon
 - **Spec Reference**: [spec.md](../spec.md) (`v3`)
-- **Plan Reference**: [astra-plan-task-007.md](../../../records/phase-0-mvp/01-planning/astra-plan-task-007.md) (`v1`)
+- **Plan Reference**: [astra-plan-task-007.md](../../../records/phase-0-mvp/01-planning/astra-plan-task-007.md) (`v2`)
 - **Sign-Off Reference**: [sign-off.md](../../../records/phase-0-mvp/03-approval/sign-off.md)
 - **Target Files**:
-  - `deploy/helm/platform-suite/templates/preflight/`（pre-install Job、暫用 RBAC 與相關模板）
-  - `deploy/helm/platform-suite/values.yaml`（preflight 映像與執行設定）
-  - `deploy/helm/platform-suite/templates/NOTES.txt`（安裝後檢查、TLS 與 E2E 入口）
-  - `tests/e2e/`（runner、API 與 Playwright 情境、RBAC 矩陣、fixture、操作文件）
+  - `tests/e2e/`（chart_test.py 回歸、runner 與操作說明）
+  - `deploy/helm/platform-suite/values.yaml`（如確認 helper tag 問題，同步 preflight 預設值）
+  - `deploy/helm/platform-suite/templates/preflight/`（job.yaml 的 ServiceAccount 與叢集內連線設定）
 - **Dependencies**: `task-001`–`task-006` 全部完成
 
 ---
