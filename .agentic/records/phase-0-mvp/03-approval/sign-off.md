@@ -89,3 +89,4 @@
 | 2026-12-29 11:47 | task-007 | PLAN | **Planner：astra**，run 0065，done：完成 task-007 plan v2，納入實機 install 的 preflight 連線失敗、明確的叢集內 HTTPS kubeconfig 與 kubectl 1.37 回歸驗收。 |
 | 2026-12-29 11:48 | task-007 | PLAN_REVIEW | Owner 模型 neon（受使用者委任），run 0066，approve：核可 task-007 Plan v2：已完整納入 deploy/helm/platform-suite/templates/preflight/ 至 Target Files，並針對 task-007-user-verify-error.txt 之 preflight 誤連 localhost:8080 規劃完整修正（automountServiceAccountToken、fsGroup 65532、unset KUBECONFIG、顯式檢查 SA 憑證與 host/port、IPv6 處理、/tmp/kubeconfig + tokenFile）及 chart_test.py 含真實本機 kubectl 1.37 HTTPS 回歸測試。請 Implementer 勿動 tests/custom_error/；實機叢集項目仍於具 Docker/kind 權限的隔離環境把關 |
 | 2026-12-29 11:51 | task-007 | 使用者裁決 retry / IMPLEMENT | 使用者本人：custom_error目錄已於git忽略，請繼續執行 |
+| 2026-12-29 11:51 | task-007 | 使用者裁決 retry / IMPLEMENT | 使用者本人：custom_error目錄已於git忽略，請繼續執行 |
