@@ -21,6 +21,7 @@ prompt 有 run-id，且 `.acps-loop/runtime/runs/<run-id>/brief.json` 存在。�
 6. `sign-off.md` 由 orchestrator 產生。不要編輯它，改了也會被覆寫；三關狀態只由 report 的結果決定。ACPS 文件中要求登記 sign-off 的步驟一律略過。
 7. `unfinished` 有內容時，表示上次沒做完，從現有進度接續並補齊。`last_reject` 是最近一次退回的理由；`user_note` 是使用者本人的指示，優先於其他內容。
 8. 不杜撰結果。沒執行的測試就寫未執行。
+9. `test/custom_errors/` 與 `tests/custom_errors/` 是使用者自行放的問題檔案，不進 git。不要主動讀取或檢查；只有 `requirement`、blueprint 或 `user_note` 指定時才讀指定的檔案，且不可修改、刪除或加入 git。搜尋工具可能略過這些檔案，請直接用路徑讀取。
 
 ## 結束前必須回報
 
