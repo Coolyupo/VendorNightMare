@@ -1,0 +1,6 @@
+# Must be refused: releases may not contain cluster-scoped objects.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-escape
+rules: []

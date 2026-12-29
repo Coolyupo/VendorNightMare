@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-main
+data:
+  color: {{ .Values.color }}
+  version: {{ .Chart.Version | quote }}

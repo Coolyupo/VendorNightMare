@@ -1,0 +1,125 @@
+{{- if .Values.apiserver.enabled }}
+{{- /*
+Fails `helm install` before anything else is created when the cluster cannot serve aggregated APIs (D8).
+The SA, Role and RoleBinding are temporary: Helm removes them after success. After a failure whatever is
+left can be found with the label app.kubernetes.io/name=platform-preflight (see NOTES.txt).
+*/}}
+{{- $name := printf "%s-preflight" .Release.Name }}
+{{- $hook := dict "helm.sh/hook" "pre-install" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+{{- $labels := dict "app.kubernetes.io/name" "platform-preflight" "app.kubernetes.io/instance" .Release.Name "app.kubernetes.io/part-of" "akuma-platform-suite" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- toYaml $labels | nindent 4 }}
+  annotations: {{- toYaml (merge (dict "helm.sh/hook-weight" "-20") $hook) | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: kube-system
+  labels: {{- toYaml $labels | nindent 4 }}
+  annotations: {{- toYaml (merge (dict "helm.sh/hook-weight" "-20") $hook) | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [extension-apiserver-authentication]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: kube-system
+  labels: {{- toYaml $labels | nindent 4 }}
+  annotations: {{- toYaml (merge (dict "helm.sh/hook-weight" "-15") $hook) | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- toYaml $labels | nindent 4 }}
+  annotations: {{- toYaml (merge (dict "helm.sh/hook-weight" "-10" "helm.sh/hook-output-log-policy" "hook-failed") $hook) | nindent 4 }}
+spec:
+  activeDeadlineSeconds: {{ .Values.preflight.activeDeadlineSeconds }}
+  backoffLimit: {{ .Values.preflight.backoffLimit }}
+  # Exit code 2 means the cluster is misconfigured: retrying cannot help.
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: preflight
+          operator: In
+          values: [2]
+  template:
+    metadata:
+      labels: {{- toYaml $labels | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: preflight
+          image: "{{ .Values.preflight.image.repository }}:{{ .Values.preflight.image.tag }}"
+          imagePullPolicy: {{ .Values.preflight.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -u
+              object="ConfigMap kube-system/extension-apiserver-authentication"
+              key=requestheader-client-ca-file
+              if ca=$(kubectl get configmap extension-apiserver-authentication --namespace kube-system \
+                  --request-timeout=20s --output "jsonpath={.data.${key}}" 2>/tmp/error); then
+                if [ -n "$ca" ]; then
+                  echo "preflight: OK: the Aggregation Layer is configured."
+                  exit 0
+                fi
+                echo "preflight: FAILED: $object has no $key, so the Aggregation Layer is disabled."
+                echo "preflight: Set --requestheader-client-ca-file, --proxy-client-cert-file and --proxy-client-key-file on kube-apiserver, then install again."
+                exit 2
+              fi
+              if grep -q '(NotFound)' /tmp/error; then
+                echo "preflight: FAILED: $object does not exist."
+                echo "preflight: Check that kube-apiserver is healthy and publishes its authentication configuration, then install again."
+                exit 2
+              fi
+              if grep -q '(Forbidden)' /tmp/error; then
+                echo "preflight: FAILED: access to $object was denied."
+                echo "preflight: Check the Role and RoleBinding {{ $name }} in kube-system, and that the cluster uses RBAC authorization."
+                exit 1
+              fi
+              echo "preflight: FAILED: could not read $object:"
+              head -n 5 /tmp/error
+              echo "preflight: Check that Pods in {{ .Release.Namespace }} can reach the Kubernetes API."
+              exit 1
+          env:
+            - name: HOME
+              value: /tmp
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

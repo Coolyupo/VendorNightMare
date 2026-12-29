@@ -1,0 +1,4 @@
+apiVersion: v2
+name: demo
+version: 2.0.0
+description: Akuma E2E fixture

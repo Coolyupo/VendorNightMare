@@ -44,3 +44,15 @@ gateway:
   allowedOrigins:
     - "http://localhost:5173"
     - "http://localhost:8080"
+
+# Helm pre-install check that the kube-apiserver Aggregation Layer is configured (D8).
+# Rendered only while `apiserver.enabled` is true. The image must contain `kubectl`, `/bin/sh` and
+# `grep`; the shell-less upstream kubectl image does not work here.
+preflight:
+  image:
+    repository: alpine/kubectl
+    tag: "1.37.3"
+    pullPolicy: IfNotPresent
+  # Keep below the `helm install --timeout` (5m by default) so the failure stays readable.
+  activeDeadlineSeconds: 120
+  backoffLimit: 2

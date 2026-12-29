@@ -1,0 +1,6 @@
+# Must be refused: releases may not write to another namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-escape
+  namespace: team-b

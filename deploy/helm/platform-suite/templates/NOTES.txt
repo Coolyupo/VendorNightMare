@@ -1,0 +1,50 @@
+Akuma platform-suite {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}".
+{{- if not (and .Values.controller.enabled .Values.apiserver.enabled .Values.gateway.enabled) }}
+
+WARNING: controller, apiserver or gateway is disabled. The steps below assume all three are running.
+{{- end }}
+
+1. Wait for the components. The controller issues the API server certificate, so the
+   platform-apiserver Pod can stay in ContainerCreating for a short while.
+
+   kubectl -n {{ .Release.Namespace }} wait deployment --all --for=condition=Available --timeout=5m
+   kubectl wait --for=condition=Available --timeout=2m \
+     apiservice/v1alpha1.tenancy.api.akuma.io \
+     apiservice/v1alpha1.console.api.akuma.io \
+     apiservice/v1alpha1.iam.api.akuma.io
+   kubectl get --raw /apis/tenancy.api.akuma.io/v1alpha1/projects
+
+2. Open the Console over HTTPS. The session cookie is `Secure`, and each origin that serves the
+   Console must be listed exactly (scheme, host and port) in `gateway.allowedOrigins`. Current value:
+{{- range .Values.gateway.allowedOrigins }}
+     - {{ . }}
+{{- end }}
+{{- if and .Values.gateway.ingress .Values.gateway.ingress.enabled }}
+
+   The Ingress serves https://{{ default "console.local" .Values.gateway.ingress.host }}
+{{- else }}
+
+   Put a TLS proxy or Ingress in front of Service {{ .Release.Namespace }}/platform-gateway:{{ .Values.gateway.servicePort }}.
+   For a local look only (browsers treat http://localhost as trustworthy for Secure cookies in most cases):
+
+   kubectl -n {{ .Release.Namespace }} port-forward service/platform-gateway 8080:{{ .Values.gateway.servicePort }}
+{{- end }}
+
+3. Sign in as `admin`. If this cluster had no Akuma users, the initial password is `admin`:
+   CHANGE IT NOW under Settings > Change password, before exposing the Console.
+
+Images: nodes must be able to pull, or have preloaded, the controller, apiserver, gateway and
+preflight images set in values.yaml. Build the gateway image with `--build-arg BUILD_WEB=true`;
+without it the image has no Console.
+
+If an install fails in the preflight, its reason is printed by Helm and kept in the Job log:
+
+   kubectl -n {{ .Release.Namespace }} logs job/{{ .Release.Name }}-preflight
+
+Then uninstall the failed release and remove what the hook left, including in kube-system:
+
+   helm uninstall {{ .Release.Name }} -n {{ .Release.Namespace }}
+   kubectl -n {{ .Release.Namespace }} delete job,serviceaccount -l app.kubernetes.io/name=platform-preflight
+   kubectl -n kube-system delete role,rolebinding -l app.kubernetes.io/name=platform-preflight
+
+End-to-end checks against a disposable cluster: tests/e2e/README.md in the source repository.

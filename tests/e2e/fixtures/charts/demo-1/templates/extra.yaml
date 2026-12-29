@@ -1,0 +1,5 @@
+# Dropped in 2.0.0, so that the upgrade has something to prune.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-extra
