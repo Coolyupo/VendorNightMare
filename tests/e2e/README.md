@@ -10,8 +10,9 @@ tests/e2e/run.sh offline
 ```
 
 Needs `helm`, `kubectl`, `node` 22+, `openssl` and `python3` with PyYAML. It runs helm lint and template, the preflight
-script against a fake `kubectl` (configured, missing key, missing ConfigMap, access denied, unreachable), the static
-RBAC matrix, and self-tests of the runner, the client library and the fixture charts.
+script against a fake `kubectl` (configured, missing key, missing ConfigMap, access denied, unreachable, unusable Pod
+credentials) and with the real `kubectl` against a local HTTPS API, the static RBAC matrix, and self-tests of the runner,
+the client library and the fixture charts.
 
 It does **not** show that the platform works: only the commands below do.
 
@@ -58,7 +59,7 @@ tests/e2e/run.sh all
 | Command | Checks |
 | --- | --- |
 | `install` | One `helm install`, preflight and its cleanup, 3 Deployments, 3 APIServices, aggregated requests, Console, first login |
-| `rbac` | The matrix in `rbac.py`, answered by the cluster's authorizer; Secrets used by running Pods |
+| `rbac` | The matrix in `rbac.py`, answered by the cluster's authorizer; the removed preflight hook has no access left; Secrets used by running Pods |
 | `tenants` | Project visibility, admission policy on CREATE, UPDATE, `/status` and `/finalize`, Pod Security, NetworkPolicy by Pod IP |
 | `gateway` | Login, CSRF, `*/proxy`, response headers, Origin checks, watch and exec revocation by logout and by disabling a user |
 | `browser` | The real Console as admin and as alice, in separate browser contexts |
@@ -86,5 +87,7 @@ although the gateway may impersonate core users. `rbac.py` sends a SubjectAccess
 
 ## When the preflight fails
 
-Helm prints the Job log. The commands to read it again and to clean up are at the end of
+Helm prints the Job log. `this Pod has no usable connection to the Kubernetes API` means that the Pod lacks its
+ServiceAccount token, the cluster CA or the `KUBERNETES_SERVICE_*` variables; the message names what is missing. After a
+failed `install`, continue with a new cluster (`cluster-down`, `cluster-up`, `images`). The commands to read it again and to clean up are at the end of
 `deploy/helm/platform-suite/templates/NOTES.txt`.

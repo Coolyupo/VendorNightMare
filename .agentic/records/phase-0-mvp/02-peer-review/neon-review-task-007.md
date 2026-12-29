@@ -1,67 +1,55 @@
-# Code Review: neon on opus's task-007 (Round 1)
+# Code Review: neon on opus's task-007 (Plan v2 / Run 0068)
 
-- **Reviewer**: neon（CODE_REVIEW，run `0056`）
-- **Author**: opus（IMPLEMENT，run `0055`）
+- **Reviewer**: neon（CODE_REVIEW，run `0068`）
+- **Author**: opus（IMPLEMENT，run `0067`）
 - **Track / Task**: Phase Track `phase-0-mvp` / `task-007`（Helm Packaging Preflight、RBAC 最小權限稽核與跨角色 E2E）
-- **Approved Spec / Task / Plan**: [spec.md](../../../phases/phase-0-mvp/spec.md) (`v3`), [task-007-packaging-and-e2e.md](../../../phases/phase-0-mvp/tasks/task-007-packaging-and-e2e.md), [astra-plan-task-007.md](../01-planning/astra-plan-task-007.md) (`v1`)
+- **Approved Spec / Task / Plan**: [spec.md](../../../phases/phase-0-mvp/spec.md) (`v3`), [task-007-packaging-and-e2e.md](../../../phases/phase-0-mvp/tasks/task-007-packaging-and-e2e.md), [astra-plan-task-007.md](../01-planning/astra-plan-task-007.md) (`v2`)
 - **Review Request & Report**: [review-request-task-007.md](review-request-task-007.md), [opus-report-task-007.md](../04-testing/opus-report-task-007.md)
-- **Reviewed Baseline**: HEAD `2a5913940f8f528984ceb133b8731956e175094c`（產品基線 `17a027f4cf531b72bc7946526c57bf116af9d73c`）加上工作區未提交變更
-- **Date**: 2026-12-28
-- **Conclusion**: **APPROVED**（0 Major，2 Minor；依 run `0054` PLAN_REVIEW 裁示完成離線層審查，AC1–AC3 實機項目留待 ACCEPT 階段搭配隔離 K8s 1.37 環境執行）
+- **Reviewed Baseline**: HEAD `dacfe221ecce3f9996a581902f7500ffe5462f0c`（產品基線 `b3ef3557ef9e3c4e42a6ca7b1a9e3a444af7d326`）加上工作區未提交變更
+- **Date**: 2026-12-29
+- **Conclusion**: **APPROVED**（0 Major；plan v2 的 preflight in-cluster `kubectl` 連線修正與離線／真實 `kubectl` HTTPS 回歸皆通過）
 
 ---
 
-## 🔍 Review Checklist
+## 🔍 Plan v2 修正審查
 
-- [x] **Independent Review**: `neon` 未參與 `task-007` 實作，依指派擔任 Reviewer。
-- [x] **Target Files Boundary**: 產品變更嚴格限於 `deploy/helm/platform-suite/templates/preflight/`、`deploy/helm/platform-suite/values.yaml`、`deploy/helm/platform-suite/templates/NOTES.txt` 與 `tests/e2e/`。
-- [x] **Preflight Hook (`templates/preflight/job.yaml` & `NOTES.txt`)**:
-  - 僅於 `apiserver.enabled` 時渲染；`pre-install` hook 搭配 `before-hook-creation,hook-succeeded`，權重排序 SA/Role (`-20`) → RoleBinding (`-15`) → Job (`-10`)，確保 RBAC 先於 Job 建立。
-  - `kube-system` Role 嚴格限定 `resourceNames: [extension-apiserver-authentication]` 且僅 `get`；Pod 符合 PSA `restricted`（`runAsNonRoot`、UID/GID 65532、`RuntimeDefault`、`readOnlyRootFilesystem`、`drop: ["ALL"]`、僅掛載 `emptyDir` `/tmp`）。
-  - `podFailurePolicy` 對 exit code `2`（缺 key／缺 ConfigMap）立即失敗不重試，暫時性錯誤（exit code `1`）受 `backoffLimit: 2` 與 `activeDeadlineSeconds: 120` 限制；不印出 CA 內容；`NOTES.txt` 提供失敗日誌查看與跨 namespace 殘留物清理指令。
-  - Reviewer 以真實 `kubectl v1.37.3` 對本機模擬 API server 實測確認 `jsonpath={.data.requestheader-client-ca-file}` 可正確解析含連字號的 key 並回傳值（exit 0）。
-- [x] **Least-Privilege RBAC Audit (`tests/e2e/rbac.py`)**:
-  - 涵蓋全部 5 個 ServiceAccount（`platform-gateway`、`platform-apiserver`、`platform-controller`、`platform-suite-preflight`、`team-a/akuma-catalog-deployer`），共 156 條靜態 + 3 條實機規則，並附 chart 全域不變式（禁止 wildcard、`escalate`、開放 `bind`、全叢集／非 controller 讀 `platform-system` Secrets、越界 `impersonate`、非預期 SA 或 Pod Secret 掛載／env）與 11 案刻意放寬自測。
-  - 針對核心虛擬資源 `users`/`groups`、`authentication.k8s.io` 與 `*` 改送 `SubjectAccessReview`（避免平台自有 `users.iam.akuma.io` CRD 誤導 `kubectl auth can-i`），其餘皆以真實 `kubectl auth can-i --as ... --as-group ...` 查詢；做法合理且已透過 `offline/rbac_live_test.py` 以真實 `kubectl` 驗證 159 題全數正確送達。
-- [x] **Cluster Safety Guards (`tests/e2e/run.sh`, `live/lib.mjs`, `live/install.mjs`)**:
-  - `select_cluster` 先 `unset KUBECONFIG`，絕不使用環境預設叢集；必須明確指定 `AKUMA_E2E_KUBECONFIG`、`AKUMA_E2E_CONTEXT` 與相符的 `AKUMA_E2E_DISPOSABLE`（或由 `cluster-up` 建立之 kind 叢集）。
-  - `install.mjs` 寫入前驗證 K8s 1.37、全新無殘留 namespace／CRD 與支援 NetworkPolicy 的 CNI；後續指令均以 `requireInstalled()` 核對 `kube-system` UID 與 `akuma-e2e` ConfigMap `runId`；`cluster-down` 只刪除本 runner 建立的叢集；狀態目錄 `0700`、`state.json` `0600`、密碼／Cookie／CSRF／Bearer／PEM 皆遮蔽。
-- [x] **Live Scenarios Alignment (`live/{tenants,gateway,browser,catalog}.mjs`)**:
-  - 逐一對照 `task-002`–`task-006` 實作契約：VAP 錯誤訊息（`admission-policy.yaml:47`）、Tenant controller 產生的 `RoleBinding`/`NetworkPolicy` 名稱（`namespace.rs:51-57`）、Gateway `logout` 回 `204` 與 `pods/exec` 升級前回 `403`（`auth.rs:444`、`ws_exec.rs:176-185`）、以及 Catalog UI 表單標籤與狀態（`ValuesForm.tsx`、`Catalog.tsx`）皆一致。
-  - 每個負向檢查皆驗證明確拒絕條件（狀態碼、VAP/PSA 訊息、`REACHED`/`BLOCKED` 探測標記、WS close `1008`、Catalog `Failed/Forbidden` 與零殘留物件），並附正對照避免連線異常偽裝成隔離。
+針對使用者實機 `run.sh install` 回報的 preflight `kubectl` 退回 `http://localhost:8080` 問題，逐項核對變更檔案（`deploy/helm/platform-suite/templates/preflight/job.yaml`、`tests/e2e/offline/chart_test.py`、`tests/e2e/README.md`）：
 
-### Reviewer 獨立重測結果
+- [x] **Target Files Boundary**: 僅改動核可範圍內的三個檔案（`values.yaml` 依實測確認 `alpine/kubectl:1.37.3` 已可啟動而未動）。
+- [x] **ServiceAccount 與 Pod 掛載設定（`job.yaml:17, 71, 77`）**:
+  - `ServiceAccount` 與 `Job` `PodSpec` 皆明示 `automountServiceAccountToken: true`。
+  - `Pod` `securityContext` 補上 `fsGroup: 65532`，與非 root `65532:65532`、projected token volume、`/tmp` `emptyDir` 及 PSA `restricted` 完全相容。
+- [x] **Preflight 腳本與 POSIX / `ash` 相容性（`job.yaml:86-170`）**:
+  - 先 `set -u`、`umask 077`、`unset KUBECONFIG`，不依賴 `kubectl` 隱式 in-cluster 偵測。
+  - 檢查 `KUBERNETES_SERVICE_HOST`（支援 IPv4、DNS、裸 IPv6 補中括號與已包中括號 IPv6，拒絕非法字元）、`KUBERNETES_SERVICE_PORT`（僅接受 1–5 位純數字）與 `/var/run/secrets/kubernetes.io/serviceaccount/{ca.crt,token}` 可讀且非空；所有缺漏一次列出後回 `exit 2`（由 `podFailurePolicy` 立即中止、不重試），完全不呼叫 `kubectl`。
+  - 以 `umask 077` 建立 `/tmp/kubeconfig`（權限 `0600`），寫入明確的 `https://$host:$port`、`certificate-authority` 與 `tokenFile` 路徑，token 絕不進入 argv、kubeconfig 內容或日誌；並以 `kubectl --kubeconfig=/tmp/kubeconfig ...` 查詢。
+  - 全腳本僅使用標準 POSIX `sh` 語法（`case`、`#`/`%` 剝除、heredoc、`[ -r ]`/`[ -s ]`），無 bashism，相容 busybox `ash` 與 `dash`。
+  - TLS 驗證失敗、連線失敗與 Forbidden 維持 `exit 1`（依 `backoffLimit` 重試）；缺 key 與 NotFound 維持 `exit 2`（快速失敗）。
+- [x] **離線與真實 `kubectl` HTTPS 回歸（`tests/e2e/offline/chart_test.py`）**:
+  - 假 `kubectl` 驗證 `automountServiceAccountToken`、`fsGroup`、清除繼承 `KUBECONFIG`、`kubeconfig` 內容與 `0600` 權限、token 不外洩、IPv4／裸 IPv6／中括號 IPv6／DNS，以及 15 種缺漏／非法連線資料皆 `exit 2` 且零呼叫 `kubectl`。
+  - 真實本機 `kubectl v1.37.3` 對 loopback HTTPS TLS 模擬 API 實測：攜帶 `tokenFile` 產生的 Bearer token 讀取 `kube-system/extension-apiserver-authentication` 成功（exit 0）；缺 key 回 exit 2；他 CA 簽發憑證回 exit 1 且零請求送達；埠口未監聽回 exit 1 且不退回 `8080`。
+- [x] **文件同步（`tests/e2e/README.md`）**: 補充說明真實 `kubectl` HTTPS 離線測試與連線資料缺漏診斷／失敗後重建叢集流程。
+
+---
+
+## 🧪 Reviewer 獨立重測結果
 
 在專案根目錄執行：
 
 | 指令 | Exit code | 實際結果 |
 | :--- | ---: | :--- |
-| `bash tests/e2e/run.sh offline` | 0 | 六部分（`syntax`、`chart`、`rbac`、`rbac-live`、`guards`、`client`）全部 exit 0，207 項 PASS、0 項 FAIL |
+| `bash tests/e2e/run.sh offline` | 0 | 六部分（`syntax`、`chart`、`rbac`、`rbac-live`、`guards`、`client`）全部 exit 0；234 項 PASS、0 項 FAIL（含 27 項新增 preflight 與真實 `kubectl v1.37.3` HTTPS 回歸） |
 | `helm lint deploy/helm/platform-suite -n platform-system` | 0 | 1 chart linted, 0 failed |
 | `python3 -B crates/platform-apiserver/scripts/check-chart.py` | 0 | 通過 |
 | `python3 -B crates/platform-controller/scripts/check-chart.py` | 0 | 通過 |
-| 真實 `kubectl v1.37.3` 對本機模擬 API 測試 `jsonpath={.data.requestheader-client-ca-file}` | 0 | 正確輸出 `PEM-DATA`，無錯誤 |
 
-未執行：AC1–AC3 實機項目（`cluster-up`、`images`、`install`、`rbac`、`tenants`、`gateway`、`browser`、`catalog`、`cluster-down`）與外部映像 tag 查核，因本環境無隔離 Kubernetes 1.37 叢集與 Docker／kind 權限；依 run `0054` PLAN_REVIEW 裁示，實機項目於 ACCEPT 階段處理，本輪不視為實機已通過。
-
----
-
-## 💬 Minor Suggestions（不阻擋通過）
-
-> [!NOTE]
-
-- **m1 — `tests/e2e/run.sh` 執行位元**
-  - **位置**: `tests/e2e/run.sh`
-  - **說明**: 因本機 `core.fileMode=false`，提交時需留意是否以 `git add --chmod=+x tests/e2e/run.sh` 保留執行權限（`README.md` 與 `NOTES` 已可使用 `bash tests/e2e/run.sh`，不阻擋執行）。
-- **m2 — 外部輔助映像 tag 實機前確認**
-  - **位置**: `deploy/helm/platform-suite/values.yaml:53-54`、`tests/e2e/run.sh:9-10`、`tests/e2e/kind-config.yaml:6,8`
-  - **說明**: `alpine/kubectl:1.37.3`、`busybox:1.37.0`、`kindest/node:v1.37.0` 於離線環境無法對 registry 確認存在；實機執行前如 tag 不同可透過 `AKUMA_E2E_KUBECTL_IMAGE`／`AKUMA_E2E_BUSYBOX_IMAGE` 或對應設定調整。
+未執行：修正後的實機 `images`、`install` 與 `rbac`／`tenants`／`gateway`／`browser`／`catalog`（Docker socket 權限受限，尚需於隔離 K8s 1.37 叢集在 ACCEPT／實機驗收階段執行）。
 
 ---
 
 ## ✅ Conclusion
 
 - **Decision**: **APPROVED**
-- 無任何 Major 問題。Preflight hook、`values.yaml`、`NOTES.txt`、RBAC 最小權限稽核與跨角色 E2E 腳本設計嚴謹且與既有元件契約一致，離線 207 項檢查與既有 chart 檢查全數通過。可進入 `HANDOFF` 階段（實機 AC1–AC3 依 run `0054` 裁示於 `ACCEPT` 階段由隔離 K8s 1.37 環境把關）。
+- Plan v2 的所有修正項目與回歸測試皆完整到位，無 Major 問題，離線 234 項（含真實 `kubectl v1.37.3` HTTPS TLS 測試）與兩支既有 chart 檢查全數通過。可進入 `HANDOFF` 並於具備隔離 K8s 1.37 叢集的環境執行實機驗收。
 
 <!-- review complete -->

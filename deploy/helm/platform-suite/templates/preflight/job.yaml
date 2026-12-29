@@ -14,6 +14,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels: {{- toYaml $labels | nindent 4 }}
   annotations: {{- toYaml (merge (dict "helm.sh/hook-weight" "-20") $hook) | nindent 4 }}
+automountServiceAccountToken: true
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -54,7 +55,7 @@ metadata:
 spec:
   activeDeadlineSeconds: {{ .Values.preflight.activeDeadlineSeconds }}
   backoffLimit: {{ .Values.preflight.backoffLimit }}
-  # Exit code 2 means the cluster is misconfigured: retrying cannot help.
+  # Exit code 2 means the cluster or the Pod is misconfigured: retrying cannot help.
   podFailurePolicy:
     rules:
       - action: FailJob
@@ -67,11 +68,13 @@ spec:
       labels: {{- toYaml $labels | nindent 8 }}
     spec:
       serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
       restartPolicy: Never
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -82,9 +85,68 @@ spec:
           args:
             - |
               set -u
+              umask 077
+              # kubectl gets an explicit kubeconfig. Its own in-cluster detection only applies to an otherwise
+              # default configuration: with KUBECONFIG or a flag such as --request-timeout it can silently
+              # fall back to http://localhost:8080.
+              unset KUBECONFIG
+              credentials=/var/run/secrets/kubernetes.io/serviceaccount
+              host=${KUBERNETES_SERVICE_HOST:-}
+              port=${KUBERNETES_SERVICE_PORT:-}
+              problems=
+              problem() { problems="$problems $1;"; }
+              case "$host" in
+                "") problem "KUBERNETES_SERVICE_HOST is not set" ;;
+                *:*)
+                  address=${host#"["}
+                  address=${address%"]"}
+                  case "$address" in
+                    *[!0-9A-Fa-f:.]*) problem "KUBERNETES_SERVICE_HOST is not a valid address" ;;
+                  esac
+                  host="[$address]"
+                  ;;
+                *[!0-9A-Za-z.-]*) problem "KUBERNETES_SERVICE_HOST is not a valid address" ;;
+              esac
+              case "$port" in
+                "") problem "KUBERNETES_SERVICE_PORT is not set" ;;
+                *[!0-9]* | ??????*) problem "KUBERNETES_SERVICE_PORT is not a valid port" ;;
+              esac
+              for file in ca.crt token; do
+                if [ ! -r "$credentials/$file" ]; then
+                  problem "$credentials/$file is missing or not readable"
+                elif [ ! -s "$credentials/$file" ]; then
+                  problem "$credentials/$file is empty"
+                fi
+              done
+              if [ -n "$problems" ]; then
+                echo "preflight: FAILED: this Pod has no usable connection to the Kubernetes API:$problems"
+                echo "preflight: Check that ServiceAccount token mounting works in {{ .Release.Namespace }} and that no admission webhook changes the preflight Pod, then install again."
+                exit 2
+              fi
+              # Only the path of the token is written, never its content.
+              cat >/tmp/kubeconfig <<EOF
+              apiVersion: v1
+              kind: Config
+              clusters:
+                - name: in-cluster
+                  cluster:
+                    server: "https://$host:$port"
+                    certificate-authority: $credentials/ca.crt
+              users:
+                - name: preflight
+                  user:
+                    tokenFile: $credentials/token
+              contexts:
+                - name: in-cluster
+                  context:
+                    cluster: in-cluster
+                    user: preflight
+              current-context: in-cluster
+              EOF
+
               object="ConfigMap kube-system/extension-apiserver-authentication"
               key=requestheader-client-ca-file
-              if ca=$(kubectl get configmap extension-apiserver-authentication --namespace kube-system \
+              if ca=$(kubectl --kubeconfig=/tmp/kubeconfig get configmap extension-apiserver-authentication --namespace kube-system \
                   --request-timeout=20s --output "jsonpath={.data.${key}}" 2>/tmp/error); then
                 if [ -n "$ca" ]; then
                   echo "preflight: OK: the Aggregation Layer is configured."

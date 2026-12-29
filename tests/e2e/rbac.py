@@ -3,7 +3,8 @@
     rbac.py static     evaluate the matrix against `helm template`, plus chart-wide rules and self-tests
     rbac.py live       ask the test cluster's authorizer the same questions (use tests/e2e/run.sh rbac)
 
-One matrix serves both modes. Only verdicts are printed, never Secret contents.
+Both modes use one matrix, except that the preflight hook must have lost its access once the release is
+installed (see live_rows). Only verdicts are printed, never Secret contents.
 """
 import copy
 import json
@@ -124,6 +125,17 @@ LIVE_ONLY = [
     (DEPLOYER, True, "patch", "apps", "deployments", None, "team-a"),
     (DEPLOYER, True, "delete", CORE, "services", None, "team-a"),
 ]
+
+
+def live_rows():
+    """The matrix for an installed release.
+
+    Helm deletes the preflight hook's ServiceAccount, Role and RoleBinding once the hook succeeds, so
+    its account may do nothing any more. An allowed request means that hook objects were left behind.
+    """
+    for account, allowed, *question in rows():
+        yield (account, allowed and account != PREFLIGHT, *question)
+    yield from LIVE_ONLY
 
 
 def describe(row):
@@ -350,7 +362,7 @@ def live():
         except Exception as error:  # A question without an answer is a failure, not a denial.
             return False, f": {error}"
 
-    matrix = [*rows(), *LIVE_ONLY]
+    matrix = list(live_rows())
     failures = 0
     with ThreadPoolExecutor(8) as pool:
         for row, (good, note) in zip(matrix, pool.map(verdict, matrix)):

@@ -1,4 +1,4 @@
-"""Runs `rbac.py live` with the real kubectl against a stub API server whose authorizer follows the chart."""
+"""Runs `rbac.py live` with the real kubectl against a stub API server that authorizes like an installed release."""
 import json
 import os
 import subprocess
@@ -12,7 +12,10 @@ E2E = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(E2E))
 import rbac  # noqa: E402
 
-docs = rbac.render()
+rendered = rbac.render()
+# Helm deletes the hook objects after a successful install, so the authorizer must not know them.
+hooks = [d for d in rendered if "helm.sh/hook" in (d["metadata"].get("annotations") or {})]
+docs = [d for d in rendered if d not in hooks]
 # Stands in for the binding to `edit` that the controller creates in a tenant namespace.
 docs += [
     {"kind": "Role", "metadata": {"namespace": "team-a", "name": "edit"}, "rules": [
@@ -22,7 +25,7 @@ docs += [
      "subjects": [{"kind": "ServiceAccount", "namespace": rbac.DEPLOYER[0], "name": rbac.DEPLOYER[1]}]},
 ]
 resources = {}
-for _, _, _, group, resource, _, scope in [*rbac.rows(), *rbac.LIVE_ONLY]:
+for _, _, _, group, resource, _, _ in rbac.live_rows():
     name = resource.partition("/")[0]
     # Like a real server, discovery knows neither the virtual users and groups nor authentication.k8s.io.
     if name != "*" and group != rbac.AUTHN and (group, name) not in {("", "users"), ("", "groups")}:
@@ -129,12 +132,20 @@ with tempfile.TemporaryDirectory() as directory:
         problems.append("a chart-conforming cluster failed:\n" + "\n".join(l for l in result.stdout.splitlines() if not l.startswith("PASS")) + result.stderr)
     # kubectl must have put every question exactly as the matrix means it.
     expected = set()
-    for account, _, verb, group, resource, name, namespace in [*rbac.rows(), *rbac.LIVE_ONLY]:
+    for account, _, verb, group, resource, name, namespace in rbac.live_rows():
         expected.add((account, verb, group, resource, name, namespace))
     for question in sorted(expected - asked, key=str):
         problems.append(f"never asked: {question}")
     for question in sorted(asked - expected, key=str):
         problems.append(f"asked instead: {question}")
+    # Hook objects that outlive the install must be reported, and nothing else.
+    installed, docs = docs, [*docs, *hooks]
+    left = run(directory, server.server_port)
+    failed = [line for line in left.stdout.splitlines() if line.startswith("FAIL")]
+    leftover = "FAIL platform-system/platform-suite-preflight: may not get configmaps/extension-apiserver-authentication in kube-system: the cluster says yes"
+    if left.returncode != 1 or failed != [leftover]:
+        problems.append(f"leftover preflight RBAC: expected only [{leftover}], got {failed}")
+    docs = installed
     # A cluster that is wider than the chart must be reported.
     docs.append({"kind": "ClusterRoleBinding", "metadata": {"name": "x"}, "roleRef": {"kind": "ClusterRole", "name": "cluster-admin"},
                  "subjects": [{"kind": "ServiceAccount", "namespace": rbac.SYSTEM, "name": "platform-gateway"}]})
@@ -152,5 +163,5 @@ with tempfile.TemporaryDirectory() as directory:
 for problem in problems:
     print(f"FAIL {problem}")
 if not problems:
-    print(f"PASS live audit: {len(asked)} questions reach the authorizer as intended; a widened and an unreachable cluster fail")
+    print(f"PASS live audit: {len(asked)} questions reach the authorizer as intended; leftover hook RBAC, a widened and an unreachable cluster fail")
 sys.exit(1 if problems else 0)
