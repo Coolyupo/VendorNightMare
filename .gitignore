@@ -25,3 +25,6 @@ Thumbs.db
 tests/custom_error 
 /test/custom_errors/
 /tests/custom_errors/
+
+
+deploy/gcp/
