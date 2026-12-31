@@ -14,7 +14,7 @@
 | `task-101` | M3 設計基礎與導覽 | sol | [opus v1](../01-planning/opus-plan-task-101.md) | **neon** [審查通過](../02-peer-review/neon-review-task-101.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** [審查通過](../02-peer-review/opus-review-task-102.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** [審查通過](../02-peer-review/neon-review-task-103.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-106` | Traffic 路徑模擬 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-107` | Catalog 後端同步與資料 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -49,3 +49,6 @@
 | 2026-12-31 09:18 | task-103 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0095，approve：task-103 達成 AC1/13/18-21/44-46 與 Workloads 視野／擴充契約，全套前端、75 項單元測試、Chromium 瀏覽器與截圖驗證通過，無 Major 問題，APPROVED |
 | 2026-12-31 09:19 | task-103 | HANDOFF | **Implementer：sol（gpt-6.2-sol）**，run 0096，done：已交付 task-103 驗收卡 v1 與 walkthrough，涵蓋五項可觀察的 Workloads 驗收步驟、模擬操作與驗證指令，供 Owner 執行 ACCEPT。 |
 | 2026-12-31 09:22 | task-103 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0097，approve：task-103 驗收卡 v1 全部 5 條實測通過（雙視野切換與非 admins 管理者、web 與 web-hpa 一致性及所有權、Pod 真實原因與 metrics 404/503 降級、HPA Scale 警示與跨 ns 寫入隔離及建立必選 ns、600 筆事件輪詢與全站檢查及截圖），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 09:23 | task-104 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0098，done：依輪替提議指派 task-104 角色：Planner=sol、Implementer=opus、Reviewer=neon。 |
+| 2026-12-31 09:25 | task-104 | PLAN | **Planner：sol（gpt-6.2-sol）**，run 0099，done：task-104 計畫 v1 完成，涵蓋 Workloads 儲存與設定四分頁、PVC/PV 互連、Secret 無物件投影與逐項揭露，以及離線 RBAC、CRUD 和網路驗收。 |
+| 2026-12-31 09:26 | task-104 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0100，approve：task-104 計畫 v1 完整涵蓋需求 17、44–47 與 AC17、AC44、AC47–51，採 per-namespace includeObject=None Table 投影確保 Secret 清單零值外洩且不回退完整 LIST/watch，PVC↔PV 互連、權限隔離與防洩漏設計嚴謹，14 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
