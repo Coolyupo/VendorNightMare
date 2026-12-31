@@ -27,4 +27,4 @@ tests/custom_error
 /tests/custom_errors/
 
 
-deploy/gcp/
+/deploy/gcp/*
