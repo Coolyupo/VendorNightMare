@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { api, segment } from '../../api/client';
+import { ApiError, api, segment } from '../../api/client';
 import { collection, type Resource } from '../../api/discovery';
 import { ConfirmDialog } from '../../components/Dialog';
 import { useWorkloadAccess } from '../../rbac/Can';
 import { ResourceEditor } from '../ResourceEditor';
 import { pods as podsResource, type PodObject, type WorkloadObject, type WorkloadScope } from '../workloads/data';
 import { ResourceActions } from '../workloads/ResourceActions';
-import { useResourceList } from '../workloads/useResourceList';
+import { useResourceList, type ResourceList } from '../workloads/useResourceList';
 import {
   endpointSlices as endpointSlicesResource,
   ingresses as ingressesResource,
@@ -15,11 +15,13 @@ import {
   services as servicesResource,
   type EndpointSliceObject,
   type IngressObject,
+  type LoadedResources,
   type NetworkPolicyObject,
   type ServiceObject,
 } from './resources';
-import { buildTopology, type TopologyNode } from './topology';
+import { buildTopology, overlaySimulation, type TopologyNode } from './topology';
 import { TrafficGraph } from './TrafficGraph';
+import { TrafficSimulation, useTrafficSimulation } from './TrafficSimulation';
 import {
   EndpointsTable,
   IngressesTable,
@@ -43,6 +45,12 @@ function parseTab(pathname: string): TrafficTabId | null {
   if (clean === '/traffic') return 'topology';
   const match = TABS.find((t) => t.id !== 'topology' && t.to === clean);
   return match ? match.id : null;
+}
+
+function toLoaded<T>(list: ResourceList<T>): LoadedResources<T> {
+  if (!list.isLoading && !list.error) return { loaded: true, items: list.items };
+  const denied = list.error instanceof ApiError && list.error.status === 403;
+  return { loaded: false, items: list.items, reason: denied ? 'denied' : list.error ? 'failed' : 'loading' };
 }
 
 export function Traffic({
@@ -90,35 +98,16 @@ function ProjectTraffic({
 
   const snapshot = useMemo(
     () => ({
-      ingresses: {
-        loaded: !ingressList.isLoading && !ingressList.error,
-        items: ingressList.items,
-      },
-      services: {
-        loaded: !serviceList.isLoading && !serviceList.error,
-        items: serviceList.items,
-      },
-      endpointSlices: {
-        loaded: !sliceList.isLoading && !sliceList.error,
-        items: sliceList.items,
-      },
-      pods: {
-        loaded: !podList.isLoading && !podList.error,
-        items: podList.items,
-      },
-      networkPolicies: {
-        loaded: !policyList.isLoading && !policyList.error,
-        items: policyList.items,
-      },
+      ingresses: toLoaded(ingressList),
+      services: toLoaded(serviceList),
+      endpointSlices: toLoaded(sliceList),
+      pods: toLoaded(podList),
+      networkPolicies: toLoaded(policyList),
     }),
     [ingressList, serviceList, sliceList, podList, policyList],
   );
 
-  const topology = useMemo(() => buildTopology(snapshot), [snapshot]);
-  const selectedNode = useMemo(
-    () => (selected ? topology.nodes.find((n) => n.id === selected) ?? null : null),
-    [selected, topology.nodes],
-  );
+  const discovered = useMemo(() => buildTopology(snapshot), [snapshot]);
 
   const activeTab = parseTab(pathname);
 
@@ -138,12 +127,27 @@ function ProjectTraffic({
     serviceList.items.length === 0 &&
     sliceList.items.length === 0;
 
+  const simulation = useTrafficSimulation({
+    namespace,
+    snapshot,
+    topology: discovered,
+    active: activeTab === 'topology' && !coreLoading && !isEmptyProject,
+  });
+  // The route is rebuilt on every render, so its content decides when the graph has to change.
+  const routeKey = simulation.route && JSON.stringify(simulation.route);
+  const { topology, path } = useMemo(
+    () => (routeKey ? overlaySimulation(discovered, JSON.parse(routeKey)) : { topology: discovered, path: null }),
+    [discovered, routeKey],
+  );
+  const selectedNode = selected ? topology.nodes.find((n) => n.id === selected) ?? null : null;
+  const clearSelection = useCallback(() => setSelected(null), []);
+
   function resolveSelectedResource(node: TopologyNode): {
     resource: Resource;
     item: WorkloadObject;
     refresh: () => Promise<unknown>;
   } | null {
-    if (node.missing) return null;
+    if (node.missing || node.simulated) return null;
     switch (node.type) {
       case 'ingress': {
         const item = ingressList.items.find((i) => i.metadata.name === node.name);
@@ -228,6 +232,7 @@ function ProjectTraffic({
                 topology={topology}
                 selected={selected}
                 onSelect={setSelected}
+                highlightedPath={path}
               />
 
               {selectedNode && (
@@ -267,7 +272,13 @@ function ProjectTraffic({
                   <dl className="resource-facts">
                     <dt>Details</dt>
                     <dd>{selectedNode.details.length ? selectedNode.details.join(' · ') : '—'}</dd>
-                    {selectedNode.type === 'pod' && !selectedNode.resolved && (
+                    {selectedNode.simulated && (
+                      <>
+                        <dt>Simulation</dt>
+                        <dd>This source is shown only for the simulation. It is not part of the discovered topology.</dd>
+                      </>
+                    )}
+                    {selectedNode.type === 'pod' && !selectedNode.resolved && !selectedNode.simulated && (
                       <>
                         <dt>Reference</dt>
                         <dd>
@@ -299,6 +310,7 @@ function ProjectTraffic({
                   </dl>
                 </section>
               )}
+              <TrafficSimulation simulation={simulation} onRun={clearSelection} />
             </>
           )}
         </section>

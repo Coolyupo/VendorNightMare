@@ -232,6 +232,9 @@ async function appearance(page, origin, width) {
         await snap(theme, 'Traffic selected');
         await page.keyboard.press('Escape');
         await page.getByRole('region', { name: 'Selected node summary' }).waitFor({ state: 'detached' });
+        await simulateFrom(page, { rule: /^web-ingress/ });
+        await snap(theme, 'Traffic simulation');
+        await byName(page, 'button', 'Clear simulation').click();
         const trafficTab = label => page.getByRole('navigation', { name: 'Traffic sections' }).getByRole('link', { name: label, exact: true });
         for (const label of ['Ingresses', 'Services', 'Endpoints', 'Network Policies']) {
           await trafficTab(label).click();
@@ -940,6 +943,33 @@ async function storageWorkflow(page, origin) {
   console.log('PASS storage and configuration tabs, links, CRUD, Secret disclosure, and dev and alice isolation');
 }
 
+async function chooseOption(select, text) {
+  const option = select.locator('option').filter({ hasText: text });
+  await option.first().waitFor({ state: 'attached' });
+  await select.selectOption(await option.first().getAttribute('value') ?? await option.first().textContent());
+}
+
+async function simulateFrom(page, { rule, pod, namespace, service }) {
+  const form = page.getByRole('region', { name: 'Path simulation' });
+  const field = name => form.getByRole('combobox', { name });
+  await field('Source type').selectOption(rule ? 'ingress' : 'pod');
+  if (rule) await chooseOption(field('Source rule'), rule);
+  else {
+    await field('Source namespace').selectOption(namespace);
+    await chooseOption(field('Source Pod'), pod);
+  }
+  if (service) await field('Destination Service').selectOption(service);
+  await form.getByRole('button', { name: 'Simulate', exact: true }).click();
+  const result = page.getByRole('region', { name: 'Simulation result' });
+  await result.waitFor();
+  return {
+    result,
+    statuses: await result.locator('[data-segment] .traffic-path-badge').allTextContents(),
+    path: await page.locator('[data-node-id][data-state^="path-"]').evaluateAll(nodes => nodes.map(node => node.dataset.nodeId)),
+    edges: await page.locator('.traffic-edges g:is(.traffic-edge-allowed, .traffic-edge-blocked, .traffic-edge-undetermined) path').evaluateAll(paths => paths.map(path => path.dataset.edgeId))
+  };
+}
+
 async function trafficWorkflow(page, origin) {
   const trafficTab = label => page.getByRole('navigation', { name: 'Traffic sections' }).getByRole('link', { name: label, exact: true });
   const table = label => page.getByRole('region', { name: label + ' table' });
@@ -1006,6 +1036,44 @@ async function trafficWorkflow(page, origin) {
   await page.keyboard.press('Escape');
   assert.equal(await webSvc.getAttribute('aria-pressed'), 'false');
 
+  // AC27: a blocked path names its policies and is drawn on the same graph
+  const writes = [];
+  const trackWrites = req => {
+    if (req.method() !== 'GET' && !/selfsubject(access|rules)reviews$/.test(new URL(req.url()).pathname)) writes.push(req.url());
+  };
+  page.on('request', trackWrites);
+  const panel = page.getByRole('region', { name: 'Path simulation' });
+  await panel.getByText(/not real packets or live traffic, and CiliumNetworkPolicy is not included/).waitFor();
+  const blocked = await simulateFrom(page, { rule: /^web-ingress/ });
+  assert.deepEqual(blocked.statuses, ['Allowed', 'Allowed', 'Allowed', 'Undetermined', 'Blocked']);
+  await blocked.result.getByText('NetworkPolicy: team-a/akuma-tenant-isolation, team-a/allow-web-ingress', { exact: true }).waitFor();
+  assert.deepEqual(blocked.path.map(id => id.split('/')[0]), ['ingress', 'service', 'endpoints', 'pod', 'policy', 'policy']);
+  assert.ok(blocked.path.includes('service/web') && blocked.path.includes('pod/web-2'));
+  assert.equal(blocked.edges.length, 5);
+  await internalSvc.click();
+  assert.equal(await webSvc.getAttribute('data-state'), 'dimmed');
+  await page.keyboard.press('Escape');
+  assert.equal(await webSvc.getAttribute('data-state'), 'path-blocked');
+  const missing = await simulateFrom(page, { rule: /broken\.team-a\.local\/missing/ });
+  assert.deepEqual(missing.statuses.slice(0, 2), ['Allowed', 'Blocked']);
+  await missing.result.getByText('Service missing-svc does not exist.', { exact: true }).waitFor();
+  assert.ok(missing.path.includes('service/missing-svc') && !missing.path.includes('service/web'));
+
+  // AC25: admin can use Pods of other namespaces as the source
+  const allowed = await simulateFrom(page, { namespace: 'platform-system', pod: 'platform-gateway-0', service: 'internal-api' });
+  assert.deepEqual(allowed.statuses, Array(5).fill('Allowed'));
+  assert.ok(allowed.path.includes('simulation/platform-system/platform-gateway-0'));
+  assert.ok(allowed.edges.includes('edge:simulation/platform-system/platform-gateway-0->service/internal-api'));
+  const remote = await simulateFrom(page, { namespace: 'team-b', pod: 'frontend-0', service: 'internal-api' });
+  assert.deepEqual(remote.statuses, ['Allowed', 'Allowed', 'Allowed', 'Blocked', 'Allowed']);
+  await remote.result.getByText('NetworkPolicy: team-b/akuma-tenant-isolation', { exact: true }).waitFor();
+  assert.ok(!remote.path.includes('policy/akuma-tenant-isolation'));
+  await panel.getByRole('combobox', { name: 'Destination Service' }).selectOption('web');
+  assert.equal(await page.locator('[data-state^="path-"]').count(), 0);
+  assert.equal(await page.locator('[data-node-id^="simulation/"]').count(), 0);
+  assert.deepEqual(writes, []);
+  page.off('request', trackWrites);
+
   // AC24: empty project team-b (only akuma-tenant-isolation NetworkPolicy)
   await page.getByLabel('Project', { exact: true }).selectOption('team-b');
   await page.getByText('No Ingresses, Services, or Endpoints are configured in team-b.', { exact: true }).waitFor();
@@ -1069,12 +1137,18 @@ async function trafficWorkflow(page, origin) {
   });
   await selectPage(page, 'Traffic');
   await page.getByRole('button', { name: /Service frontend/ }).waitFor();
+  const devPanel = page.getByRole('region', { name: 'Path simulation' });
+  await devPanel.getByRole('textbox', { name: 'Source namespace' }).fill('team-b');
+  await devPanel.getByRole('button', { name: 'Load Pods', exact: true }).click();
+  await devPanel.getByText('You do not have permission to list Pods in team-b.', { exact: true }).waitFor();
+  assert.equal(await devPanel.getByRole('combobox', { name: 'Source Pod' }).locator('option').count(), 1);
+  assert.ok(devPaths.every(p => !p.includes('team-b') && !p.endsWith('/api/v1/namespaces')), devPaths.join('\n'));
   assert.ok(devPaths.filter(p => p.includes('/namespaces/')).every(p => p.includes('/namespaces/dev/')), devPaths.join('\n'));
   await selectPage(page, 'Explorer');
   await page.getByRole('link', { name: /Widget/ }).waitFor();
   assert.equal(await page.getByRole('link', { name: /StorageClass/ }).count(), 0);
   assert.equal(await page.getByRole('link', { name: /Node/ }).count(), 0);
-  console.log('PASS Traffic topology, breakpoints, Service CRUD, alice read-only, dev isolation, and Explorer cluster hiding');
+  console.log('PASS Traffic topology, breakpoints, path simulation, Service CRUD, alice read-only, dev isolation, and Explorer cluster hiding');
 }
 
 await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));

@@ -6,6 +6,7 @@ import type {
   IngressBackend,
   IngressObject,
   LabelSelector,
+  LoadedResources,
   NetworkPolicyObject,
   ServiceObject,
   ServicePort,
@@ -39,6 +40,10 @@ export interface TopologyNode {
   uid?: string;
   breakpoints: Breakpoint[];
   policies?: string[];
+  /** Structured backend of an Ingress rule or default backend. */
+  backend?: IngressBackend;
+  /** Added by a simulation. It is not part of the discovered topology. */
+  simulated?: boolean;
 }
 
 export interface TopologyEdge {
@@ -159,11 +164,48 @@ function formatBackendPortLabel(portRef: { name?: string; number?: number } | un
   return undefined;
 }
 
-function matchesPlainSelector(
+export function matchesPlainSelector(
   selector: Record<string, string>,
   labels?: Record<string, string>,
 ): boolean {
   return Object.entries(selector).every(([key, val]) => labels?.[key] === val);
+}
+
+export interface PodReference {
+  /** Topology node ID. Unverified references get an ID of their own. */
+  id: string;
+  name: string;
+  namespace: string;
+  uid?: string;
+  crossNamespace: boolean;
+  uidMismatch: boolean;
+  /** Set only when the reference is verified against a loaded Pod. */
+  pod?: PodObject;
+}
+
+export function resolvePodReference(
+  ref: EndpointEntry['targetRef'],
+  sliceNamespace: string,
+  pods: LoadedResources<PodObject>,
+  find = (namespace: string, name: string) =>
+    pods.items.find((p) => (p.metadata.namespace ?? '') === namespace && p.metadata.name === name),
+): PodReference | undefined {
+  if (ref?.kind !== 'Pod' || !ref.name) return undefined;
+  const { name, uid } = ref;
+  const namespace = ref.namespace ?? sliceNamespace;
+  const crossNamespace = Boolean(sliceNamespace && namespace && namespace !== sliceNamespace);
+  const candidate = pods.loaded ? find(namespace, name) : undefined;
+  const uidMatches = !uid || candidate?.metadata.uid === uid;
+  const uidMismatch = Boolean(candidate && !uidMatches);
+  const id = crossNamespace
+    ? `pod/${namespace}/${name}${uid ? `@${uid}` : ''}`
+    : uidMismatch
+      ? `pod/${name}@${uid}`
+      : `pod/${name}`;
+  return {
+    id, name, namespace, uid, crossNamespace, uidMismatch,
+    pod: !crossNamespace && uidMatches ? candidate : undefined,
+  };
 }
 
 export function buildTopology(input: TrafficSnapshot): Topology {
@@ -328,6 +370,7 @@ export function buildTopology(input: TrafficSnapshot): Topology {
         namespace,
         details,
         breakpoints,
+        backend,
       },
       targetService,
     };
@@ -439,25 +482,14 @@ export function buildTopology(input: TrafficSnapshot): Topology {
       totalAddrCount += addresses.length;
       if (ready) readyAddrCount += addresses.length;
 
-      if (ep.targetRef?.kind === 'Pod' && ep.targetRef.name) {
-        const podName = ep.targetRef.name;
-        const refNamespace = ep.targetRef.namespace ?? namespace;
-        const refUid = ep.targetRef.uid;
-        const crossNamespace = Boolean(namespace && refNamespace && refNamespace !== namespace);
-
-        const candidate = input.pods.loaded
-          ? podByNsName.get(`${refNamespace}/${podName}`)
-          : undefined;
-        const uidMatches =
-          !refUid || (candidate?.metadata.uid !== undefined && candidate.metadata.uid === refUid);
-        const uidMismatch = Boolean(refUid && candidate && !uidMatches);
-        const matchedPod = !crossNamespace && candidate && uidMatches ? candidate : undefined;
-
-        const podId = crossNamespace
-          ? `pod/${refNamespace}/${podName}${refUid ? `@${refUid}` : ''}`
-          : uidMismatch
-            ? `pod/${podName}@${refUid}`
-            : `pod/${podName}`;
+      const reference = resolvePodReference(ep.targetRef, namespace, input.pods, (ns, name) =>
+        podByNsName.get(`${ns}/${name}`),
+      );
+      if (reference) {
+        const {
+          id: podId, name: podName, namespace: refNamespace, uid: refUid,
+          crossNamespace, uidMismatch, pod: matchedPod,
+        } = reference;
 
         if (!podNodesMap.has(podId)) {
           const podDetails: string[] = [];
@@ -649,4 +681,84 @@ export function connected(
   }
 
   return { nodeIds, edgeIds };
+}
+
+export interface SimulatedRoute {
+  status: HighlightedPath['status'];
+  /** Ingress rule node, or a Pod that is drawn as a temporary source. */
+  source: { nodeId: string } | { name: string; namespace: string };
+  /** Absent when the source never sends traffic to the selected Service. */
+  service?: string;
+  sliceNames: string[];
+  podId?: string;
+  /** Policies that decide each end. Only those in the displayed project can be drawn. */
+  sourcePolicies: { namespace: string; name: string }[];
+  backendPolicies: { namespace: string; name: string }[];
+}
+
+/** Draws a simulated route on the topology. IDs that are not on the graph are left out. */
+export function overlaySimulation(
+  topology: Topology,
+  route: SimulatedRoute,
+): { topology: Topology; path: HighlightedPath } {
+  const nodes = [...topology.nodes];
+  const edges = [...topology.edges];
+  const wantedNodes: string[] = [];
+  const wantedLinks: Array<[string, string]> = [];
+  const serviceId = route.service === undefined ? undefined : `service/${route.service}`;
+  const policyIds = (refs: SimulatedRoute['sourcePolicies']) =>
+    refs
+      .filter((ref) => nodes.some((n) => n.type === 'policy' && n.name === ref.name && n.namespace === ref.namespace))
+      .map((ref) => `policy/${ref.name}`);
+
+  let sourceId: string;
+  if ('nodeId' in route.source) {
+    sourceId = route.source.nodeId;
+  } else {
+    const { name, namespace } = route.source;
+    sourceId = `simulation/${namespace}/${name}`;
+    nodes.push({
+      id: sourceId, type: 'pod', column: -1, name, namespace,
+      details: ['Simulation source', `Namespace: ${namespace}`],
+      breakpoints: [], simulated: true,
+    });
+    const connect = (to: string, kind: TopologyEdge['kind']) => {
+      edges.push({ id: `edge:${sourceId}->${to}`, from: sourceId, to, kind, label: 'Simulation' });
+    };
+    if (serviceId && nodes.some((n) => n.id === serviceId)) connect(serviceId, 'flow');
+    for (const id of policyIds(route.sourcePolicies)) {
+      connect(id, 'policy');
+      wantedNodes.push(id);
+      wantedLinks.push([sourceId, id]);
+    }
+  }
+  wantedNodes.push(sourceId);
+  if (serviceId) {
+    wantedNodes.push(serviceId);
+    wantedLinks.push([sourceId, serviceId]);
+    for (const name of route.sliceNames) {
+      const sliceId = `endpoints/${name}`;
+      wantedNodes.push(sliceId);
+      wantedLinks.push([serviceId, sliceId]);
+      if (route.podId) wantedLinks.push([sliceId, route.podId]);
+    }
+    if (route.podId) {
+      wantedNodes.push(route.podId);
+      for (const id of policyIds(route.backendPolicies)) {
+        wantedNodes.push(id);
+        wantedLinks.push([route.podId, id]);
+      }
+    }
+  }
+
+  const present = new Set(nodes.map((n) => n.id));
+  const links = new Set(wantedLinks.map(([from, to]) => JSON.stringify([from, to])));
+  return {
+    topology: { nodes, edges },
+    path: {
+      nodeIds: [...new Set(wantedNodes)].filter((id) => present.has(id)),
+      edgeIds: edges.filter((e) => links.has(JSON.stringify([e.from, e.to]))).map((e) => e.id),
+      status: route.status,
+    },
+  };
 }

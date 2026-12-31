@@ -41,9 +41,12 @@ interface ContainerStatus {
   state?: ContainerState;
   lastState?: ContainerState;
 }
+interface ContainerPort { name?: string; containerPort: number; protocol?: string }
 export interface PodObject extends WorkloadObject {
   spec?: {
-    nodeName?: string; containers?: { name: string }[]; initContainers?: { name: string; restartPolicy?: string }[];
+    nodeName?: string; hostNetwork?: boolean;
+    containers?: { name: string; ports?: ContainerPort[] }[];
+    initContainers?: { name: string; restartPolicy?: string; ports?: ContainerPort[] }[];
     volumes?: { name: string; persistentVolumeClaim?: { claimName: string }; ephemeral?: object }[];
   };
   status?: {

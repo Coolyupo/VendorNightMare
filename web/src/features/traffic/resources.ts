@@ -118,18 +118,41 @@ export interface EndpointSliceObject extends WorkloadObject {
   ports?: EndpointPort[];
 }
 
+export interface NetworkPolicyPort {
+  protocol?: string;
+  port?: number | string;
+  endPort?: number;
+}
+
+export interface NetworkPolicyPeer {
+  podSelector?: LabelSelector;
+  namespaceSelector?: LabelSelector;
+  ipBlock?: { cidr: string; except?: string[] };
+}
+
+export interface NetworkPolicyRule {
+  ports?: NetworkPolicyPort[];
+  /** Ingress rules use `from`, egress rules use `to`. */
+  from?: NetworkPolicyPeer[];
+  to?: NetworkPolicyPeer[];
+}
+
+export type NamespaceObject = WorkloadObject;
+
 export interface NetworkPolicyObject extends WorkloadObject {
   spec?: {
     podSelector?: LabelSelector;
     policyTypes?: string[];
-    ingress?: unknown[];
-    egress?: unknown[];
+    ingress?: NetworkPolicyRule[];
+    egress?: NetworkPolicyRule[];
   };
 }
 
 export interface LoadedResources<T> {
   loaded: boolean;
   items: T[];
+  /** Why the read is not usable. Absent when it is loaded or the cause does not matter. */
+  reason?: 'loading' | 'denied' | 'failed';
 }
 
 export interface TrafficSnapshot {

@@ -332,3 +332,141 @@ describe('Traffic page', () => {
     expect(serverPodUid).toBe('uid-replaced');
   });
 });
+
+describe('Path simulation', () => {
+  const meta = (name: string, namespace: string) => ({ name, namespace, uid: `${namespace}-${name}`, labels: { app: name } });
+  const running = (name: string, namespace: string) => ({
+    metadata: meta(name, namespace), spec: { containers: [{ name: 'main' }] }, status: { phase: 'Running' },
+  });
+
+  function setup({ deny = () => false, policies = [] }: {
+    deny?: (attributes: { resource: string; verb: string; namespace?: string; name?: string }) => boolean;
+    policies?: unknown[];
+  } = {}) {
+    const reads: string[] = [];
+    const lists: Record<string, unknown[]> = {
+      '/api/v1/namespaces': ['team-a', 'team-b'].map((name) => ({ metadata: { name } })),
+      '/api/v1/namespaces/team-a/pods': [running('web', 'team-a'), running('client', 'team-a')],
+      '/api/v1/namespaces/team-b/pods': [running('remote', 'team-b')],
+      '/api/v1/namespaces/team-a/services': [
+        { metadata: meta('web', 'team-a'), spec: { selector: { app: 'web' }, ports: [{ port: 80 }] } },
+        { metadata: meta('api', 'team-a'), spec: { ports: [{ port: 80 }, { port: 81 }] } },
+      ],
+      '/apis/discovery.k8s.io/v1/namespaces/team-a/endpointslices': [{
+        metadata: { name: 'web-1', namespace: 'team-a', labels: { 'kubernetes.io/service-name': 'web' } }, ports: [{ port: 8080 }],
+        endpoints: [{ addresses: ['10.0.0.1'], targetRef: { kind: 'Pod', name: 'web', namespace: 'team-a', uid: 'team-a-web' } }],
+      }],
+      '/apis/networking.k8s.io/v1/namespaces/team-a/ingresses': [{
+        metadata: meta('site', 'team-a'), spec: { defaultBackend: { service: { name: 'web', port: { number: 80 } } } },
+      }],
+      '/apis/networking.k8s.io/v1/namespaces/team-a/networkpolicies': policies,
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = url.replace('/k8s/clusters/local', '');
+      if (path.endsWith('/selfsubjectaccessreviews')) {
+        return Response.json({ status: { allowed: !deny(JSON.parse(String(init?.body)).spec.resourceAttributes) } });
+      }
+      if (path.endsWith('/selfsubjectrulesreviews')) return Response.json({ status: { resourceRules: [] } });
+      reads.push(path);
+      const named = /^\/api\/v1\/namespaces\/([^/]+)$/.exec(path)?.[1];
+      if (named) return Response.json({ metadata: { name: named, labels: { team: named } } });
+      return Response.json({ items: lists[path] ?? [] });
+    }));
+    renderTraffic('team-a', '/traffic');
+    return reads;
+  }
+  const choose = (label: string, option: string | RegExp) => {
+    const select = screen.getByLabelText(label) as HTMLSelectElement;
+    const found = [...select.options].find((o) => typeof option === 'string' ? o.text === option : option.test(o.text));
+    expect(found, `${label}: ${option}`).toBeTruthy();
+    fireEvent.change(select, { target: { value: found!.value } });
+  };
+  const run = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate' }));
+    return within(await screen.findByRole('region', { name: 'Simulation result' }));
+  };
+  const statusOf = (step: string) => document.querySelector(`[data-segment="${step}"] .traffic-path-badge`)?.textContent;
+  const states = () => [...document.querySelectorAll<HTMLElement>('[data-node-id]')]
+    .filter((node) => node.dataset.state?.startsWith('path-')).map((node) => node.dataset.nodeId);
+
+  it('explains a blocked Ingress path, marks it on the graph and withdraws it when the choice changes', async () => {
+    setup({ policies: [{ metadata: { name: 'deny-in', namespace: 'team-a' }, spec: { podSelector: {} } }] });
+    await screen.findByText(/inferred from cluster configuration.*CiliumNetworkPolicy is not included/);
+    const manual = screen.getByRole('button', { name: /Service api/ });
+    fireEvent.click(manual);
+    choose('Source type', 'Ingress rule');
+    choose('Source rule', /^site/);
+    expect((screen.getByLabelText('Destination Service') as HTMLSelectElement).value).toBe('web');
+    const result = await run();
+    expect(result.getByText('NetworkPolicy: team-a/deny-in')).toBeTruthy();
+    expect(['rule', 'service', 'endpoint', 'egress', 'ingress'].map(statusOf)).toEqual(['Allowed', 'Allowed', 'Allowed', 'Undetermined', 'Blocked']);
+    expect(result.getByText(/Select the ingress controller Pod/)).toBeTruthy();
+    expect(manual.getAttribute('aria-pressed')).toBe('false');
+    expect(states()).toEqual(['ingress/site/default', 'service/web', 'endpoints/web-1', 'pod/web', 'policy/deny-in']);
+    fireEvent.click(manual);
+    expect(states()).toEqual([]);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(states()).toHaveLength(5);
+    choose('Destination Service', 'api');
+    expect(states()).toEqual([]);
+    expect(screen.queryByRole('region', { name: 'Simulation result' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Simulate' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('reads another namespace only as far as the path needs', async () => {
+    const reads = setup({ policies: [{ metadata: { name: 'from-b', namespace: 'team-a' }, spec: {
+      podSelector: {}, ingress: [{ from: [{ namespaceSelector: { matchLabels: { team: 'team-b' } } }] }],
+    } }] });
+    await screen.findByRole('option', { name: 'team-b' });
+    choose('Source namespace', 'team-b');
+    await screen.findByRole('option', { name: 'remote' });
+    expect(reads.some((path) => path.endsWith('/team-b/networkpolicies') || path.endsWith('/namespaces/team-b'))).toBe(false);
+    choose('Source Pod', 'remote');
+    choose('Destination Service', 'web');
+    const result = await run();
+    expect(result.getByText('Every step allows this traffic.')).toBeTruthy();
+    expect(reads.filter((path) => path.includes('team-b')).sort()).toEqual([
+      '/api/v1/namespaces/team-b', '/api/v1/namespaces/team-b/pods', '/apis/networking.k8s.io/v1/namespaces/team-b/networkpolicies',
+    ]);
+    const source = screen.getByRole('button', { name: /Pod remote, Simulation source/ });
+    fireEvent.click(source);
+    const summary = within(screen.getByRole('region', { name: 'Selected node summary' }));
+    expect(summary.getByText(/not part of the discovered topology/)).toBeTruthy();
+    expect(summary.queryByRole('button', { name: 'YAML' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear simulation' }));
+    expect(screen.queryByRole('button', { name: /Simulation source/ })).toBeNull();
+  });
+
+  it('does not request Pods of a namespace without permission', async () => {
+    const reads = setup({ deny: ({ resource, namespace }) => resource === 'namespaces' || namespace === 'team-b' });
+    const field = await screen.findByLabelText('Source namespace');
+    fireEvent.change(field, { target: { value: 'Not valid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load Pods' }));
+    expect(screen.getByRole('alert').textContent).toBe('Enter a valid namespace name.');
+    fireEvent.change(field, { target: { value: 'team-b' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load Pods' }));
+    expect(await screen.findByText('You do not have permission to list Pods in team-b.')).toBeTruthy();
+    expect(reads.some((path) => path.includes('team-b') || path === '/api/v1/namespaces')).toBe(false);
+  });
+
+  it.each([
+    ['NetworkPolicies in the source namespace', 'networkpolicies', 'egress', 'NetworkPolicies in team-b'],
+    ['namespace labels', 'namespaces', 'ingress', 'the labels of namespace team-b'],
+  ])('is undetermined without permission to read %s', async (_name, denied, step, what) => {
+    const reads = setup({
+      deny: ({ resource, verb, namespace }) => resource === denied && namespace === 'team-b' && verb !== 'watch',
+      policies: [{ metadata: { name: 'from-b', namespace: 'team-a' }, spec: {
+        podSelector: {}, ingress: [{ from: [{ namespaceSelector: { matchLabels: { team: 'team-b' } } }] }],
+      } }],
+    });
+    await screen.findByRole('option', { name: 'team-b' });
+    choose('Source namespace', 'team-b');
+    await screen.findByRole('option', { name: 'remote' });
+    choose('Source Pod', 'remote');
+    choose('Destination Service', 'web');
+    const result = await run();
+    expect(statusOf(step)).toBe('Undetermined');
+    expect(result.getByText(`You do not have permission to read ${what}.`)).toBeTruthy();
+    expect(reads.some((path) => path.endsWith(denied === 'namespaces' ? '/namespaces/team-b' : '/team-b/networkpolicies'))).toBe(false);
+  });
+});

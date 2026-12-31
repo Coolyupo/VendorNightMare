@@ -402,6 +402,19 @@ putObj('storageclasses', '', {
   provisioner: 'kubernetes.io/no-provisioner',
 });
 
+// Seed namespace labels and named container ports for NetworkPolicy peers in the path simulation
+for (const name of sampleNames.namespaces) {
+  const namespace = objects.get(collection(resourceByName('namespaces'), '') + '/' + name);
+  namespace.metadata.labels = {
+    'kubernetes.io/metadata.name': name,
+    ...(teams.includes(name) ? { 'tenancy.akuma.io/tenant': name } : {}),
+  };
+}
+for (const name of ['web-2', 'frontend-0']) {
+  objects.get(collection(resourceByName('pods'), 'team-a') + '/' + name).spec.containers[0].ports =
+    [{ name: 'http', containerPort: 8080, protocol: 'TCP' }];
+}
+
 // Seed Traffic fixtures for team-a (complete chain, breakpoints, no-Ingress Service, two policies)
 putObj('pods', 'team-a', {
   metadata: { name: 'unready-0', uid: 'unready-0-uid', creationTimestamp: createdAt, labels: { app: 'unready' } },
@@ -542,6 +555,23 @@ putObj('networkpolicies', 'team-a', {
 putObj('networkpolicies', 'team-a', {
   metadata: { name: 'allow-web-ingress', uid: 'np-web-team-a', creationTimestamp: createdAt },
   spec: { podSelector: { matchLabels: { app: 'web' } }, policyTypes: ['Ingress'] },
+});
+
+// internal-api accepts platform-system and team-b. web stays closed, and team-b itself restricts egress.
+putObj('networkpolicies', 'team-a', {
+  metadata: { name: 'allow-internal-api', uid: 'np-internal-team-a', creationTimestamp: createdAt },
+  spec: {
+    podSelector: { matchLabels: { app: 'frontend' } },
+    policyTypes: ['Ingress'],
+    ingress: [
+      {
+        from: [{ namespaceSelector: { matchExpressions: [
+          { key: 'kubernetes.io/metadata.name', operator: 'In', values: ['platform-system', 'team-b'] },
+        ] } }],
+        ports: [{ protocol: 'TCP', port: 'http' }],
+      },
+    ],
+  },
 });
 
 // Seed Traffic fixtures for dev (complete chain)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TrafficSnapshot } from './resources';
-import { buildTopology, connected, matchesSelector, policyDirections } from './topology';
+import { buildTopology, connected, matchesSelector, overlaySimulation, policyDirections, type SimulatedRoute } from './topology';
 
 function loaded<T>(items: T[]) {
   return { loaded: true, items };
@@ -448,5 +448,55 @@ describe('buildTopology', () => {
     expect(
       topology.edges.some((e) => e.from === 'pod/web' && e.to === 'policy/allow-web' && e.kind === 'policy'),
     ).toBe(true);
+  });
+});
+
+describe('overlaySimulation', () => {
+  const meta = (name: string, extra = {}) => ({ name, namespace: 'app', ...extra });
+  const topology = buildTopology({
+    ingresses: loaded([{ metadata: meta('site'), spec: { defaultBackend: { service: { name: 'web', port: { number: 80 } } } } }]),
+    services: loaded(['web', 'api'].map((name) => ({ metadata: meta(name), spec: { ports: [{ port: 80 }] } }))),
+    endpointSlices: loaded([{
+      metadata: meta('web-1', { labels: { 'kubernetes.io/service-name': 'web' } }),
+      endpoints: ['a', 'b'].map((name) => ({ addresses: ['10.0.0.1'], targetRef: { kind: 'Pod', name } })),
+    }]),
+    pods: loaded(['a', 'b'].map((name) => ({ metadata: meta(name), status: { phase: 'Running' } }))),
+    networkPolicies: loaded([{ metadata: meta('deny'), spec: {} }, { metadata: meta('extra'), spec: {} }]),
+  });
+  const base: SimulatedRoute = {
+    status: 'Blocked', source: { nodeId: 'ingress/site/default' }, service: 'web', sliceNames: ['web-1'], podId: 'pod/a',
+    sourcePolicies: [], backendPolicies: [{ namespace: 'app', name: 'deny' }],
+  };
+
+  it('keeps the structured backend of an Ingress rule', () => {
+    expect(topology.nodes.find((n) => n.id === 'ingress/site/default')?.backend?.service).toEqual({ name: 'web', port: { number: 80 } });
+  });
+
+  it('marks one backend and its deciding policy without changing the graph', () => {
+    const result = overlaySimulation(topology, base);
+    expect(result.topology).toEqual(topology);
+    expect(result.path.status).toBe('Blocked');
+    expect([...result.path.nodeIds].sort()).toEqual(['endpoints/web-1', 'ingress/site/default', 'pod/a', 'policy/deny', 'service/web']);
+    expect([...result.path.edgeIds].sort()).toEqual([
+      'edge:endpoints/web-1->pod/a', 'edge:ingress/site/default->service/web', 'edge:pod/a->policy/deny', 'edge:service/web->endpoints/web-1',
+    ]);
+  });
+
+  it('adds a labelled source Pod and ignores same-name policies of another namespace', () => {
+    const result = overlaySimulation(topology, {
+      ...base, source: { namespace: 'other', name: 'a' }, sourcePolicies: [{ namespace: 'other', name: 'deny' }], backendPolicies: [],
+    });
+    const added = result.topology.nodes.filter((n) => !topology.nodes.includes(n));
+    expect(added).toMatchObject([{ id: 'simulation/other/a', column: -1, simulated: true }]);
+    expect(result.topology.edges.filter((e) => !topology.edges.includes(e))).toMatchObject([{ to: 'service/web', label: 'Simulation' }]);
+    expect(result.path.nodeIds).not.toContain('policy/deny');
+    expect(topology.nodes.some((n) => n.simulated)).toBe(false);
+  });
+
+  it('stops at the breakpoint', () => {
+    expect(overlaySimulation(topology, { ...base, service: undefined, sliceNames: [], podId: undefined, backendPolicies: [] }).path)
+      .toEqual({ nodeIds: ['ingress/site/default'], edgeIds: [], status: 'Blocked' });
+    expect(overlaySimulation(topology, { ...base, sliceNames: [], podId: undefined, backendPolicies: [] }).path.nodeIds)
+      .toEqual(['ingress/site/default', 'service/web']);
   });
 });

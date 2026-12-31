@@ -212,7 +212,11 @@ export function TrafficGraph({
       <div
         ref={canvasRef}
         className="traffic-canvas"
-        style={{ gridTemplateColumns: `repeat(${Math.max(columns.length, 1)}, minmax(168px, 1fr))` }}
+        style={{
+          gridTemplateColumns: `repeat(${Math.max(columns.length, 1)}, minmax(168px, 1fr))`,
+          // An extra Source column must widen the canvas, or the edges would be drawn outside it.
+          minWidth: Math.max(960, columns.length * 200),
+        }}
       >
         <svg
           className="traffic-edges"
@@ -267,7 +271,7 @@ export function TrafficGraph({
                     aria-label={nodeAccessibleLabel(node)}
                     onClick={() => onSelect(isSelected ? null : node.id)}
                   >
-                    <span className="traffic-node-kind">{TYPE_LABELS[node.type]}</span>
+                    <span className="traffic-node-kind">{TYPE_LABELS[node.type]}{node.simulated ? ' · Simulation' : ''}</span>
                     <span className="traffic-node-name">{node.name}</span>
                     {node.details.map((detail, idx) => (
                       <span key={idx} className="traffic-node-detail">
