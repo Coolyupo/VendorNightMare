@@ -22,6 +22,7 @@ export function ResourceActions({ resource, item, scope, refresh, scale, pod }: 
   pod?: boolean;
 }) {
   const { name, namespace = '' } = item.metadata;
+  const secret = !resource.group && resource.name === 'secrets';
   const cluster = scope.kind === 'cluster';
   const input = (verb: string, subresource?: string) => access(resource, verb, namespace, name, subresource);
   const read = useWorkloadAccess(input('get'), cluster);
@@ -31,7 +32,7 @@ export function ResourceActions({ resource, item, scope, refresh, scale, pod }: 
   const restart = useWorkloadAccess(input('patch'), cluster, !!scale);
   const logs = useWorkloadAccess(input('get', 'log'), cluster, !!pod);
   const terminal = useWorkloadAccess(input('create', 'exec'), cluster, !!pod);
-  const [dialog, setDialog] = useState<'yaml' | 'delete' | 'warning' | 'scale' | 'Logs' | 'Terminal' | null>(null);
+  const [dialog, setDialog] = useState<'yaml' | 'yaml-warning' | 'delete' | 'warning' | 'scale' | 'Logs' | 'Terminal' | null>(null);
   const [scaleInitial, setScaleInitial] = useState('');
   const [error, setError] = useState('');
   const [restarting, setRestarting] = useState(false);
@@ -40,7 +41,7 @@ export function ResourceActions({ resource, item, scope, refresh, scale, pod }: 
   const close = () => setDialog(null);
   const closeScale = () => { setDialog(null); requestAnimationFrame(() => scaleButton.current?.focus()); };
   return <div className="workload-actions">
-    {read && <button onClick={() => setDialog('yaml')}>YAML</button>}
+    {read && <button onClick={() => setDialog(secret ? 'yaml-warning' : 'yaml')}>YAML</button>}
     {remove && <button onClick={() => setDialog('delete')}>Delete</button>}
     {scale && scaleAllowed && <button ref={scaleButton} onClick={() => {
       setScaleInitial(String(desiredReplicas(scale.deployment)));
@@ -60,11 +61,15 @@ export function ResourceActions({ resource, item, scope, refresh, scale, pod }: 
     {logs && <button onClick={() => setDialog('Logs')}>Logs</button>}
     {terminal && <button onClick={() => setDialog('Terminal')}>Terminal</button>}
     {error && <p role="alert">{error}</p>}
-    {dialog === 'yaml' && <ResourceEditor resource={resource} namespace={namespace} name={name} saveAllowed={edit} lockIdentity
+    {dialog === 'yaml-warning' && <Dialog title={'Show YAML for ' + name} onClose={close}
+      actions={<><button onClick={close}>Cancel</button><button className="filled" onClick={() => setDialog('yaml')}>Show YAML</button></>}>
+      <p>The YAML shows every value in this Secret. Anyone who can see your screen can read them.</p>
+    </Dialog>}
+    {dialog === 'yaml' && (!secret || read) && <ResourceEditor resource={resource} namespace={namespace} name={name} saveAllowed={edit} lockIdentity
       onClose={close} onSaved={() => { close(); void refresh(); }} />}
     {dialog === 'delete' && <ConfirmDialog title={'Delete ' + name} requireText={name} confirmLabel="Delete" danger onClose={close}
       onConfirm={async () => { await api(path, 'DELETE'); await refresh(); }}>
-      <p>Type <strong>{name}</strong> to delete this resource in {namespace}.</p>
+      <p>Type <strong>{name}</strong> to delete this resource{namespace && ' in ' + namespace}.</p>
     </ConfirmDialog>}
     {dialog === 'warning' && <Dialog title={'Autoscaling for ' + name} onClose={closeScale}
       actions={<><button onClick={closeScale}>Cancel</button><button className="filled" onClick={() => setDialog('scale')}>Continue</button></>}>

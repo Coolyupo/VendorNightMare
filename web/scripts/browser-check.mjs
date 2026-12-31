@@ -242,6 +242,22 @@ async function appearance(page, origin, width) {
         await tab('Autoscaling').click();
         await page.getByRole('region', { name: 'Autoscaling table' }).getByText('web-hpa', { exact: true }).waitFor();
         await snap(theme, 'Autoscaling tab');
+        for (const [label, row] of [['Volume Claims', 'data'], ['Volumes', 'pv-dev'], ['ConfigMaps', 'settings'], ['Secrets', 'credentials']]) {
+          await tab(label).click();
+          const rows = page.getByRole('region', { name: label + ' table' });
+          await rows.getByText(row, { exact: true }).first().waitFor();
+          assert.doesNotMatch(await page.getByRole('region', { name: label, exact: true }).innerText(), /\bv1\b|apps\/|autoscaling\//);
+          await snap(theme, label + ' tab');
+          await rows.getByText(row, { exact: true }).first().click();
+          const details = page.getByRole('dialog');
+          await details.waitFor();
+          if (label === 'Secrets') await details.getByText('password', { exact: true }).waitFor();
+          await snap(theme, label + ' details');
+          await page.keyboard.press('Escape');
+          await details.waitFor({ state: 'detached' });
+        }
+        await tab('Autoscaling').click();
+        await page.getByRole('region', { name: 'Autoscaling table' }).getByText('web-hpa', { exact: true }).waitFor();
         for (const scope of ['Autoscaling', 'Workload events']) {
           assert.doesNotMatch(await page.getByRole('region', { name: scope, exact: true }).innerText(), /\bv1\b|apps\/|autoscaling\//);
         }
@@ -655,6 +671,238 @@ async function workloadWorkflow(page) {
   console.log('PASS Workloads scope, HPA, ownership, pod reasons, write isolation, and 600-event polling');
 }
 
+async function setYaml(page, text) {
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+a');
+  await page.evaluate(value => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+async function storageWorkflow(page, origin) {
+  const requests = [], consoleText = [], secretLists = [];
+  page.on('console', message => consoleText.push(message.text()));
+  page.on('pageerror', error => consoleText.push(String(error)));
+  page.on('request', request => {
+    const url = new URL(request.url());
+    requests.push({ method: request.method(), path: url.pathname.replace('/k8s/clusters/local', ''), url: request.url() });
+  });
+  page.on('response', response => {
+    if (response.request().method() === 'GET' && /\/secrets$/.test(new URL(response.url()).pathname)) secretLists.push(response.text());
+  });
+  const tab = label => page.getByRole('navigation', { name: 'Workload types' }).getByRole('link', { name: label, exact: true });
+  const table = label => page.getByRole('region', { name: label + ' table' });
+  const row = (label, name, ns) => {
+    const rows = table(label).getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+    return ns ? rows.filter({ has: page.getByRole('cell', { name: ns, exact: true }) }) : rows;
+  };
+  const dialog = name => page.getByRole('dialog', { name, exact: true });
+  const closed = () => page.getByRole('dialog').waitFor({ state: 'detached' });
+  const reads = pattern => requests.filter(({ method, path }) => method === 'GET' && pattern.test(path));
+
+  await login(page, 'admin');
+  await selectPage(page, 'Workloads');
+  await tab('Secrets').waitFor();
+  await tab('Volumes').waitFor();
+  assert.deepEqual(await page.getByRole('navigation', { name: 'Workload types' }).getByRole('link').allTextContents(),
+    ['Deployments', 'Pods', 'Autoscaling', 'Volume Claims', 'Volumes', 'ConfigMaps', 'Secrets']);
+  const filter = page.getByLabel('Namespace', { exact: true });
+  await filter.selectOption('team-a');
+
+  // Claims, their events, and links in both directions.
+  await tab('Volume Claims').click();
+  assert.equal(await filter.inputValue(), 'team-a');
+  const bound = row('Volume Claims', 'data', 'team-a');
+  for (const text of ['Bound', '10Gi', 'ReadWriteOnce', 'standard']) await bound.getByRole('cell', { name: text, exact: true }).waitFor();
+  await bound.getByText('frontend-0', { exact: true }).waitFor();
+  const waiting = row('Volume Claims', 'waiting', 'team-a');
+  assert.equal(await waiting.getByRole('cell').nth(2).innerText(), '—');
+  await waiting.getByRole('link', { name: 'waiting', exact: true }).click();
+  await dialog('Volume claim · waiting').getByText('StorageClass missing was not found in team-a', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await closed();
+  await bound.getByRole('link', { name: 'pv-team-a', exact: true }).click();
+  await dialog('Volume · pv-team-a').getByRole('link', { name: 'team-a/data', exact: true }).click();
+  await dialog('Volume claim · data').getByText('10Gi', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await closed();
+  await tab('Volumes').click();
+  assert.equal(await table('Volumes').getByRole('columnheader', { name: 'Namespace' }).count(), 0);
+  const volumeNames = () => table('Volumes').getByRole('rowheader').allTextContents();
+  await row('Volumes', 'pv-dev').waitFor();
+  const allVolumes = await volumeNames();
+  assert.deepEqual([...allVolumes].sort(), ['pv-dev', 'pv-team-a', 'pv-team-b']);
+  // The claim lies outside the active filter, which must survive the visit.
+  await row('Volumes', 'pv-team-b').getByRole('link', { name: 'team-b/data', exact: true }).click();
+  await dialog('Volume claim · data').getByText('team-b', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await closed();
+  assert.equal(await filter.inputValue(), 'team-a');
+  await page.getByLabel('Scope', { exact: true }).selectOption('project');
+  await tab('Volumes').click();
+  await row('Volumes', 'pv-dev').waitFor();
+  assert.deepEqual(await volumeNames(), allVolumes);
+  await row('Volumes', 'pv-dev').getByRole('link', { name: 'dev/data', exact: true }).click();
+  await dialog('Volume claim · data').getByText('frontend-0', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await closed();
+  await page.getByLabel('Scope', { exact: true }).selectOption('cluster');
+  await filter.selectOption('');
+
+  await tab('ConfigMaps').click();
+  await row('ConfigMaps', 'settings', 'team-b').getByRole('button', { name: 'settings', exact: true }).click();
+  await dialog('ConfigMap · settings').getByText('mode=team-b').waitFor();
+  await dialog('ConfigMap · settings').getByText('Binary data, 4 bytes', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+
+  // Secrets are projected in lists and disclosed one value at a time.
+  await tab('Secrets').click();
+  const credentials = row('Secrets', 'credentials', 'team-a');
+  await credentials.getByRole('cell', { name: 'Opaque', exact: true }).waitFor();
+  const singleReads = () => reads(/\/secrets\/[^/]+$/).length;
+  assert.equal(singleReads(), 0);
+  const secret = dialog('Secret · credentials');
+  const open = () => credentials.getByRole('button', { name: 'credentials', exact: true }).click();
+  await open();
+  await secret.getByRole('button', { name: 'Show password', exact: true }).waitFor();
+  assert.equal(await secret.getByText('Value hidden', { exact: true }).count(), 3);
+  await secret.getByRole('button', { name: 'Show password', exact: true }).click();
+  await secret.getByText('mock-password-team-a', { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /mock-user/);
+  await secret.getByRole('button', { name: 'Show key.bin', exact: true }).click();
+  await secret.getByText('Binary data, 5 bytes', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await closed();
+  await open();
+  await secret.getByRole('button', { name: 'Show password', exact: true }).waitFor();
+  assert.equal(await secret.getByText('Value hidden', { exact: true }).count(), 3);
+  await page.keyboard.press('Escape');
+  await closed();
+  const beforeYaml = singleReads();
+  await credentials.getByRole('button', { name: 'YAML', exact: true }).click();
+  const warning = dialog('Show YAML for credentials');
+  await warning.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await closed();
+  assert.equal(singleReads(), beforeYaml);
+  await credentials.getByRole('button', { name: 'YAML', exact: true }).click();
+  assert.equal(await page.locator('.monaco-editor').count(), 0);
+  await warning.getByRole('button', { name: 'Show YAML', exact: true }).click();
+  await page.locator('.monaco-editor .view-lines').getByText(/password/).waitFor();
+  assert.equal(singleReads(), beforeYaml + 1);
+  await byName(page, 'button', 'Close').click();
+  await closed();
+
+  // One full write cycle for each kind, started from All namespaces.
+  const kinds = [
+    { label: 'Volume Claims', kind: 'PersistentVolumeClaim', plural: 'persistentvolumeclaims', body: { spec: { accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } } } },
+    { label: 'Volumes', kind: 'PersistentVolume', plural: 'persistentvolumes', cluster: true, body: { spec: { capacity: { storage: '1Gi' }, accessModes: ['ReadWriteOnce'], hostPath: { path: '/tmp/check' } } } },
+    { label: 'ConfigMaps', kind: 'ConfigMap', plural: 'configmaps', body: { data: { created: 'yes' } } },
+    { label: 'Secrets', kind: 'Secret', plural: 'secrets', body: { type: 'Opaque', stringData: { token: 'mock-token-value' } } }
+  ];
+  for (const { label, kind, plural, cluster, body } of kinds) {
+    await tab(label).click();
+    const path = '/api/v1/' + (cluster ? '' : 'namespaces/team-b/') + plural;
+    const write = (method, suffix = '') => page.waitForResponse(response =>
+      response.request().method() === method && new URL(response.url()).pathname.endsWith(path + suffix));
+    const name = 'browser-check';
+    const object = { apiVersion: 'v1', kind, metadata: { name, ...(cluster ? {} : { namespace: 'team-b' }) }, ...body };
+    await byName(page, 'button', 'Create ' + kind).click();
+    if (!cluster) {
+      const next = byName(page, 'button', 'Continue');
+      assert.ok(await next.isDisabled());
+      assert.equal(requests.filter(r => r.method === 'POST' && r.path.endsWith('/' + plural)).length, 0);
+      await page.getByRole('dialog').getByRole('combobox').selectOption('team-b');
+      await next.click();
+    }
+    await setYaml(page, JSON.stringify(object));
+    const creation = write('POST');
+    await byName(page, 'button', 'Save').click();
+    const saved = await (await creation).json();
+    await closed();
+    const created = row(label, name, cluster ? undefined : 'team-b');
+    await created.getByRole('button', { name: 'YAML', exact: true }).click();
+    if (kind === 'Secret') await byName(page, 'button', 'Show YAML').click();
+    await setYaml(page, JSON.stringify({ ...saved, metadata: { ...saved.metadata, labels: { edited: 'true' } } }));
+    const update = write('PUT', '/' + name);
+    await byName(page, 'button', 'Save').click();
+    assert.equal((await (await update).json()).metadata.labels.edited, 'true');
+    await closed();
+    await created.getByRole('button', { name: 'Delete', exact: true }).click();
+    const removal = dialog('Delete ' + name);
+    const confirm = removal.getByRole('button', { name: 'Delete', exact: true });
+    await removal.getByLabel('Resource name').fill('browser');
+    assert.ok(await confirm.isDisabled());
+    await removal.getByLabel('Resource name').fill(name);
+    const deletion = write('DELETE', '/' + name);
+    await confirm.click();
+    assert.ok((await deletion).ok());
+    await created.waitFor({ state: 'detached' });
+  }
+
+  const watches = await page.evaluate(() => window.__akumaMock.watchPaths);
+  assert.ok(watches.length > 0 && watches.every(path => !path.includes('/secrets')), watches.join('\n'));
+  const storage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]));
+  const values = ['mock-user', 'mock-password', 'mock-token-value'].flatMap(value => [value, Buffer.from(value).toString('base64').replace(/=+$/, '').slice(0, -1)]);
+  const lists = (await Promise.all(secretLists)).join('\n');
+  assert.ok(lists.includes('credentials') && !/"data"|metadata":\{"name/.test(lists), 'Secret lists must carry table cells only');
+  for (const value of values) {
+    for (const [place, text] of [['list', lists], ['storage', storage], ['console', consoleText.join('\n')], ['URL', requests.map(r => r.url).join('\n')]]) {
+      assert.ok(!text.includes(value), 'Secret value found in ' + place);
+    }
+  }
+  await selectPage(page, 'Explorer');
+  const options = page.getByLabel('Resource', { exact: true }).locator('option');
+  await options.filter({ hasText: /^widgets/ }).waitFor({ state: 'attached' });
+  assert.equal(await options.filter({ hasText: /^secrets/ }).count(), 0);
+  await signOut(page, 'admin');
+
+  await login(page, 'dev');
+  requests.length = 0;
+  await page.evaluate(() => { window.__akumaMock.watchPaths.length = 0; });
+  await selectPage(page, 'Workloads');
+  await tab('Secrets').waitFor();
+  assert.equal(await tab('Volumes').count(), 0);
+  await tab('Volume Claims').click();
+  await row('Volume Claims', 'data').getByRole('cell', { name: 'pv-dev', exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'pv-dev' }).count(), 0);
+  await tab('ConfigMaps').click();
+  await row('ConfigMaps', 'settings').waitFor();
+  await tab('Secrets').click();
+  await row('Secrets', 'credentials').waitFor();
+  const scoped = path => path.includes('/namespaces/dev/');
+  const outside = () => reads(/^\/(api|apis)\//).filter(({ path }) => !scoped(path) && !/\/(me|projects)$/.test(path)).map(({ path }) => path);
+  assert.deepEqual(outside(), []);
+  const devWatches = await page.evaluate(() => window.__akumaMock.watchPaths);
+  assert.ok(devWatches.length > 0 && devWatches.every(scoped), devWatches.join('\n'));
+  for (const path of ['/workloads/volumes', '/workloads/volumes/pv-dev', '/workloads/volume-claims/team-a/data']) {
+    await page.goto(origin + path);
+    await page.getByText('Access denied', { exact: true }).waitFor();
+    assert.deepEqual(outside(), []);
+    assert.ok((await page.evaluate(() => window.__akumaMock.watchPaths)).every(scoped));
+  }
+  await page.keyboard.press('Escape');
+  await closed();
+  await signOut(page, 'dev');
+
+  await login(page, 'alice');
+  requests.length = 0;
+  await selectPage(page, 'Workloads');
+  for (const label of ['Volume Claims', 'ConfigMaps']) {
+    await tab(label).click();
+    await table(label).getByRole('rowheader').first().waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
+  }
+  assert.equal(await tab('Secrets').count(), 0);
+  assert.equal(await tab('Volumes').count(), 0);
+  assert.equal(reads(/^\/api\/.*\/secrets/).length, 0);
+  await page.goto(origin + '/workloads/secrets');
+  await page.getByText('Access denied', { exact: true }).waitFor();
+  assert.equal(reads(/^\/api\/.*\/secrets/).length, 0);
+  console.log('PASS storage and configuration tabs, links, CRUD, Secret disclosure, and dev and alice isolation');
+}
+
 await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
 let browser;
 try {
@@ -668,7 +916,8 @@ try {
     openScenario(browser, origin, 1440, (page, origin) => appearance(page, origin, 1440)),
     openScenario(browser, origin, 390, (page, origin) => appearance(page, origin, 390)),
     openScenario(browser, origin, 1440, resourceWorkflow),
-    openScenario(browser, origin, 1440, workloadWorkflow)
+    openScenario(browser, origin, 1440, workloadWorkflow),
+    openScenario(browser, origin, 1440, storageWorkflow)
   ]);
   const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
   if (nativeDialogs.length) errors.push(new Error('Native dialogs: ' + nativeDialogs.join(', ')));

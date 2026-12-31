@@ -5,13 +5,15 @@ import type { ComponentType } from 'react';
 import type { Access } from '../../rbac/Can';
 
 export type WorkloadScope = { kind: 'cluster'; namespace?: string } | { kind: 'project'; namespace: string };
-export interface WorkloadTabProps { scope: WorkloadScope; namespaces: string[] }
+export interface WorkloadTabProps { scope: WorkloadScope; namespaces: string[]; params: string[] }
 export interface WorkloadTab {
   id: string;
   label: string;
   Component: ComponentType<WorkloadTabProps>;
   access?: (scope: WorkloadScope) => Access;
   clusterScoped?: boolean;
+  /** Path segments after the tab that open one object, for example namespace and name. */
+  params?: number;
 }
 
 export interface ObjectMeta {
@@ -39,7 +41,10 @@ interface ContainerStatus {
   lastState?: ContainerState;
 }
 export interface PodObject extends WorkloadObject {
-  spec?: { nodeName?: string; containers?: { name: string }[]; initContainers?: { name: string; restartPolicy?: string }[] };
+  spec?: {
+    nodeName?: string; containers?: { name: string }[]; initContainers?: { name: string; restartPolicy?: string }[];
+    volumes?: { name: string; persistentVolumeClaim?: { claimName: string }; ephemeral?: object }[];
+  };
   status?: {
     phase?: string; reason?: string; podIP?: string;
     containerStatuses?: ContainerStatus[]; initContainerStatuses?: ContainerStatus[];
@@ -63,13 +68,30 @@ export interface Hpa extends WorkloadObject {
   status?: { currentReplicas?: number; desiredReplicas?: number; currentMetrics?: Metric[]; conditions?: Condition[] };
 }
 
-function resource(group: string, name: string, kind: string, version = 'v1'): Resource {
-  return { group, name, kind, version, namespaced: true, verbs: ['get', 'list', 'watch', 'create', 'update', 'patch', 'delete'] };
+export interface VolumeClaim extends WorkloadObject {
+  spec?: { volumeName?: string; accessModes?: string[]; storageClassName?: string; resources?: { requests?: { storage?: string } } };
+  status?: { phase?: string; accessModes?: string[]; capacity?: { storage?: string } };
+}
+export interface PersistentVolume extends WorkloadObject {
+  spec?: {
+    capacity?: { storage?: string }; accessModes?: string[]; persistentVolumeReclaimPolicy?: string; storageClassName?: string;
+    claimRef?: { namespace?: string; name?: string; uid?: string };
+  };
+  status?: { phase?: string };
+}
+export interface ConfigMap extends WorkloadObject { data?: Record<string, string>; binaryData?: Record<string, string> }
+
+function resource(group: string, name: string, kind: string, version = 'v1', namespaced = true): Resource {
+  return { group, name, kind, version, namespaced, verbs: ['get', 'list', 'watch', 'create', 'update', 'patch', 'delete'] };
 }
 export const deployments = resource('apps', 'deployments', 'Deployment');
 export const pods = resource('', 'pods', 'Pod');
 export const replicaSets = resource('apps', 'replicasets', 'ReplicaSet');
 export const autoscalers = resource('autoscaling', 'horizontalpodautoscalers', 'HorizontalPodAutoscaler', 'v2');
+export const volumeClaims = resource('', 'persistentvolumeclaims', 'PersistentVolumeClaim');
+export const volumes = resource('', 'persistentvolumes', 'PersistentVolume', 'v1', false);
+export const configMaps = resource('', 'configmaps', 'ConfigMap');
+export const secrets = resource('', 'secrets', 'Secret');
 
 export function objectKey({ metadata }: WorkloadObject) {
   return `${metadata.namespace ?? ''}/${metadata.name}`;
@@ -192,6 +214,37 @@ export function hpaConditions(hpa: Hpa) {
     return [(limited ? 'Limited: ' : '') + (c.message || c.reason || c.type)];
   });
 }
+
+export function storagePhase({ metadata, status }: VolumeClaim | PersistentVolume) {
+  return metadata.deletionTimestamp ? 'Terminating' : status?.phase ?? 'Unknown';
+}
+/** A pending claim may already request a volume by name, but it is not bound to it. */
+export function claimVolume({ spec, status }: VolumeClaim) {
+  return status?.phase && status.phase !== 'Pending' ? spec?.volumeName : undefined;
+}
+export function claimCapacity({ spec, status }: VolumeClaim) {
+  const requested = spec?.resources?.requests?.storage;
+  return status?.capacity?.storage ?? (requested ? requested + ' requested' : '—');
+}
+export function podsUsingClaim({ metadata }: VolumeClaim, items: PodObject[]) {
+  return items.filter(pod => pod.metadata.namespace === metadata.namespace && !isPodTerminated(pod)
+    && pod.spec?.volumes?.some(volume => volume.persistentVolumeClaim?.claimName === metadata.name
+      || !!volume.ephemeral && `${pod.metadata.name}-${volume.name}` === metadata.name));
+}
+
+export function decodeBase64(value: string) {
+  try { return Uint8Array.from(atob(value), char => char.charCodeAt(0)); }
+  catch { return undefined; }
+}
+export function describeValue(value: string): { kind: 'text'; text: string } | { kind: 'binary'; size: number } | { kind: 'invalid' } {
+  const bytes = decodeBase64(value);
+  if (!bytes) return { kind: 'invalid' };
+  const binary = { kind: 'binary', size: bytes.length } as const;
+  if (bytes.some(byte => byte < 32 && ![9, 10, 13].includes(byte) || byte === 127)) return binary;
+  try { return { kind: 'text', text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }; }
+  catch { return binary; }
+}
+
 export function formatAge(timestamp: string | undefined, now: number) {
   const delta = timestamp ? Date.parse(timestamp) : NaN;
   if (!Number.isFinite(delta)) return '—';

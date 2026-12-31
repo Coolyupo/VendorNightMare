@@ -11,6 +11,10 @@ const resources: Resource[] = [
   ['', 'namespaces', 'Namespace', false],
   ['autoscaling', 'horizontalpodautoscalers', 'HorizontalPodAutoscaler', true],
   ['', 'events', 'Event', true],
+  ['', 'persistentvolumeclaims', 'PersistentVolumeClaim', true],
+  ['', 'persistentvolumes', 'PersistentVolume', false],
+  ['', 'configmaps', 'ConfigMap', true],
+  ['', 'secrets', 'Secret', true],
   ['', 'resourcequotas', 'ResourceQuota', true],
   ['apps', 'deployments', 'Deployment', true],
   ['apps', 'statefulsets', 'StatefulSet', true],
@@ -346,6 +350,43 @@ putObj('horizontalpodautoscalers', 'team-b', {
   status: { conditions: [{ type: 'AbleToScale', status: 'False', reason: 'FailedGetScale', message: 'The target deployment was not found.' }] }
 });
 
+// The same names exist in every team so that actions and links must respect the namespace.
+for (const ns of teams) {
+  const volume = 'pv-' + ns, claimUid = 'claim-data-' + ns;
+  const storage = { accessModes: ['ReadWriteOnce'], storageClassName: 'standard' };
+  putObj('persistentvolumes', '', {
+    metadata: { name: volume, uid: volume + '-uid', creationTimestamp: createdAt },
+    spec: { ...storage, capacity: { storage: '10Gi' }, persistentVolumeReclaimPolicy: 'Delete',
+      claimRef: { kind: 'PersistentVolumeClaim', namespace: ns, name: 'data', uid: claimUid } },
+    status: { phase: 'Bound' }
+  });
+  putObj('persistentvolumeclaims', ns, {
+    metadata: { name: 'data', uid: claimUid, creationTimestamp: createdAt },
+    spec: { ...storage, volumeName: volume, resources: { requests: { storage: '8Gi' } } },
+    status: { phase: 'Bound', accessModes: ['ReadWriteOnce'], capacity: { storage: '10Gi' } }
+  });
+  putObj('persistentvolumeclaims', ns, {
+    metadata: { name: 'waiting', uid: 'claim-waiting-' + ns, creationTimestamp: createdAt },
+    spec: { ...storage, storageClassName: 'missing', resources: { requests: { storage: '5Gi' } } },
+    status: { phase: 'Pending' }
+  });
+  putObj('events', ns, {
+    metadata: { name: 'waiting-event', uid: 'claim-event-' + ns, creationTimestamp: createdAt },
+    involvedObject: { kind: 'PersistentVolumeClaim', name: 'waiting', uid: 'claim-waiting-' + ns, namespace: ns },
+    type: 'Warning', reason: 'ProvisioningFailed', message: 'StorageClass missing was not found in ' + ns
+  });
+  objects.get(collection(resourceByName('pods'), ns) + '/frontend-0').spec.volumes =
+    [{ name: 'data', persistentVolumeClaim: { claimName: 'data' } }];
+  putObj('configmaps', ns, {
+    metadata: { name: 'settings', uid: 'settings-' + ns, creationTimestamp: createdAt },
+    data: { 'app.conf': 'mode=' + ns + '\nretries=3' }, binaryData: { 'logo.bin': btoa('\x00\x01\x02\xff') }
+  });
+  putObj('secrets', ns, {
+    metadata: { name: 'credentials', uid: 'credentials-' + ns, creationTimestamp: createdAt }, type: 'Opaque',
+    data: { username: btoa('mock-user-' + ns), password: btoa('mock-password-' + ns), 'key.bin': btoa('\x00\x10\x80\xff\xfe') }
+  });
+}
+
 // Seed cross-namespace events (24 events so the fixed-height panel overflows and scrolls)
 const seedEventNamespaces = ['kube-system', 'platform-system', 'dev', 'team-a', 'team-b'];
 for (let i = 1; i <= 24; i++) {
@@ -419,7 +460,7 @@ function accessibleProjects(user: string) {
 }
 
 const readVerbs = ['get', 'list', 'watch'];
-const devWritable = new Set(['pods', 'deployments', 'widgets', 'catalogreleases', 'horizontalpodautoscalers']);
+const devWritable = new Set(['pods', 'deployments', 'widgets', 'catalogreleases', 'horizontalpodautoscalers', 'persistentvolumeclaims', 'configmaps', 'secrets']);
 
 function rules(user: string, namespace?: string) {
   if (user === 'admin') return [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }];
@@ -428,7 +469,7 @@ function rules(user: string, namespace?: string) {
   }
   if (!accessibleProjects(user).includes(namespace)) return [];
   return resources
-    .filter((r) => r.namespaced)
+    .filter((r) => r.namespaced && (user !== 'alice' || r.name !== 'secrets'))
     .map((r) => ({
       apiGroups: [r.group],
       resources:
@@ -702,6 +743,16 @@ export const handlers = [
                 })
                 .map(([, o]) => o)
             : [...objects.entries()].filter(([k]) => k.startsWith(p + '/')).map(([, o]) => o);
+        if (r.name === 'secrets') {
+          // Only the projection that carries no object is served, so a full Secret list fails visibly.
+          if (request.headers.get('accept') !== 'application/json;as=Table;v=v1;g=meta.k8s.io' || url.searchParams.get('includeObject') !== 'None')
+            return fail(406, 'Secrets are listed only as a table without objects');
+          return json({
+            kind: 'Table', apiVersion: 'meta.k8s.io/v1', metadata: { resourceVersion: String(rv) },
+            columnDefinitions: ['Name', 'Type', 'Data', 'Age'].map(name => ({ name })),
+            rows: items.map(o => ({ cells: [o.metadata.name, o.type, Object.keys(o.data ?? {}).length, '1h'], object: null }))
+          });
+        }
         return json(
           request.headers.get('accept')?.includes('as=Table')
             ? {
@@ -738,6 +789,12 @@ export const handlers = [
             ? mergePatch(existing, body)
             : body;
       obj.metadata.resourceVersion = String(++rv);
+      if (r.name === 'secrets' && obj.stringData) {
+        for (const [key, value] of Object.entries(obj.stringData)) (obj.data ??= {})[key] = btoa(String(value));
+        delete obj.stringData;
+      }
+      if (method === 'POST' && r.name.startsWith('persistentvolume'))
+        obj.status ??= { phase: r.name === 'persistentvolumes' ? 'Available' : 'Pending' };
       if (method === 'DELETE') {
         objects.delete(key);
         if (r.name === 'users' && name) credentials.delete(name);
@@ -864,5 +921,8 @@ export async function start() {
       events.forEach(addEvent);
     }
   };
-  await setupWorker(...handlers).start({ onUnhandledRequest: 'bypass' });
+  await setupWorker(...handlers).start({
+    onUnhandledRequest: 'bypass',
+    quiet: true // The request log prints response bodies, which include Secret values.
+  });
 }

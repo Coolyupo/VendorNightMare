@@ -86,7 +86,8 @@ function Workspace({ username }: { username: string }) {
     return () => window.removeEventListener('focus', refresh);
   }, [refreshProjects]);
   const options = (discovery.data?.resources || []).filter(r => {
-    if (page === 'Explorer') return true;
+    // Secrets have their own page. A generic list or watch here would return their values.
+    if (page === 'Explorer') return r.group !== '' || r.name !== 'secrets';
     return adminPages.includes(page) && r.name === page.toLowerCase()
       && r.group === (page === 'Tenants' ? 'tenancy.akuma.io' : 'iam.akuma.io');
   });

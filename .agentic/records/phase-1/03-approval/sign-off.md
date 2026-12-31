@@ -14,7 +14,7 @@
 | `task-101` | M3 設計基礎與導覽 | sol | [opus v1](../01-planning/opus-plan-task-101.md) | **neon** [審查通過](../02-peer-review/neon-review-task-101.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** [審查通過](../02-peer-review/opus-review-task-102.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** [審查通過](../02-peer-review/neon-review-task-103.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** [審查通過](../02-peer-review/neon-review-task-104.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-106` | Traffic 路徑模擬 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-107` | Catalog 後端同步與資料 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -52,3 +52,7 @@
 | 2026-12-31 09:23 | task-104 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0098，done：依輪替提議指派 task-104 角色：Planner=sol、Implementer=opus、Reviewer=neon。 |
 | 2026-12-31 09:25 | task-104 | PLAN | **Planner：sol（gpt-6.2-sol）**，run 0099，done：task-104 計畫 v1 完成，涵蓋 Workloads 儲存與設定四分頁、PVC/PV 互連、Secret 無物件投影與逐項揭露，以及離線 RBAC、CRUD 和網路驗收。 |
 | 2026-12-31 09:26 | task-104 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0100，approve：task-104 計畫 v1 完整涵蓋需求 17、44–47 與 AC17、AC44、AC47–51，採 per-namespace includeObject=None Table 投影確保 Secret 清單零值外洩且不回退完整 LIST/watch，PVC↔PV 互連、權限隔離與防洩漏設計嚴謹，14 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
+| 2026-12-31 09:36 | task-104 | IMPLEMENT | **Implementer：opus（claude-opus-5-6）**，run 0101，done：完成 PVC、PV、ConfigMap、Secret 四個分頁與防洩漏處理，五項前端檢查全數 exit 0（94 個單測、5 個瀏覽器情境） |
+| 2026-12-31 09:38 | task-104 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0102，approve：task-104 達成 AC1/17/44/46-51 與 Secret 防洩漏／PVC-PV 互連契約，全套前端、94 項單元測試、5 個 Chromium 瀏覽器情境與截圖驗證通過，無 Major 問題，APPROVED |
+| 2026-12-31 09:39 | task-104 | HANDOFF | **Implementer：opus（claude-opus-5-6）**，run 0103，done：完成 task-104 驗收卡 v1（5 條）與操作說明，未改動產品檔案 |
+| 2026-12-31 09:44 | task-104 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0104，approve：task-104 驗收卡 v1 全部 5 條實測通過（七分頁順序與欄位、Pending PVC 事件與 PVC↔PV 互連及 dev 隔離、ConfigMap 二進位與 Secret 清單無值／逐項揭露／YAML 警告／零洩漏及 alice 隔離、四類資源 12 項 CRUD、前端檢查與截圖檢視），已記錄驗收證據並將任務檔設為 CLOSED。 |

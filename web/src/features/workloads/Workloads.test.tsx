@@ -7,6 +7,10 @@ import { base, identify } from '../../api/client';
 import { MetricsProviderContext, type MetricsProvider } from '../../api/metrics';
 import { Workloads } from './Workloads';
 
+vi.mock('../Editor', () => ({
+  default: ({ initial, change }: { initial: string; change: (value: string) => void }) =>
+    <textarea aria-label="Resource YAML" defaultValue={initial} onChange={e => change(e.target.value)} />
+}));
 vi.mock('../../api/watch', () => ({ subscribe: () => () => {} }));
 afterEach(() => { cleanup(); identify(null); vi.unstubAllGlobals(); });
 
@@ -24,13 +28,16 @@ const hpa = {
   status: { currentReplicas: 3, currentMetrics: [{ type: 'Resource', resource: { name: 'cpu', current: { averageUtilization: 60 } } }] }
 };
 
-function setup({ allowed = true, failed = false, revoke = false, metricsStatus, provider, path = '/workloads' }: {
+function setup({ allowed = true, failed = false, revoke = false, metricsStatus, provider, path = '/workloads', respond }: {
+  respond?: (path: string, init?: RequestInit) => Response | Promise<Response> | undefined;
   allowed?: boolean; failed?: boolean; revoke?: boolean; metricsStatus?: number; provider?: MetricsProvider; path?: string;
 } = {}) {
   identify({ user: { username: 'operator', groups: ['developers'] }, csrfToken: 'fixture' });
   let grant = allowed;
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const currentPath = url.slice(base.length);
+    const custom = await respond?.(currentPath, init);
+    if (custom) return custom;
     if (currentPath.endsWith('/selfsubjectaccessreviews')) {
       const { verb, resource } = JSON.parse(String(init?.body)).spec.resourceAttributes;
       if (verb === 'list' && resource === 'pods') {
@@ -140,4 +147,160 @@ it('renders usage from an injected metrics provider', async () => {
   expect(await screen.findByText('150m')).toBeTruthy();
   expect(screen.getByText('16 Mi')).toBeTruthy();
   expect(getPodMetrics.mock.calls[0]?.[0]).toBe(namespace);
+});
+
+const claim = (name: string, ns: string, bound: boolean, uid = ns + ':' + name) => ({
+  metadata: { ...metadata(name, ns), uid },
+  spec: { volumeName: bound ? 'pv-' + ns : undefined, accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } },
+  status: bound ? { phase: 'Bound', capacity: { storage: '2Gi' } } : { phase: 'Pending' }
+});
+const volume = (ns: string) => ({
+  metadata: { name: 'pv-' + ns, uid: 'pv-' + ns }, status: { phase: 'Bound' },
+  spec: { capacity: { storage: '2Gi' }, persistentVolumeReclaimPolicy: 'Retain', claimRef: { namespace: ns, name: 'data', uid: ns + ':data' } }
+});
+function storage(path: string) {
+  if (path === '/api/v1/persistentvolumes') return Response.json({ items: [volume('team-a'), volume('team-b')] });
+  if (path.endsWith('/persistentvolumeclaims')) {
+    const items = [claim('data', 'team-a', true), claim('data', 'team-b', true), claim('waiting', 'team-a', false)];
+    return Response.json({ items: path.includes('/namespaces/') ? items.filter(item => path.includes('/' + item.metadata.namespace + '/')) : items });
+  }
+}
+const gets = (fetch: ReturnType<typeof setup>['fetch']) =>
+  fetch.mock.calls.filter(([, init]) => !init?.method || init.method === 'GET').map(([url]) => url.slice(base.length));
+const secretTable = (...names: string[]) => Response.json({
+  kind: 'Table', apiVersion: 'meta.k8s.io/v1', columnDefinitions: ['Name', 'Type', 'Data', 'Age'].map(name => ({ name })),
+  rows: names.map(name => ({ cells: [name, 'Opaque', 3, '1d'], object: null }))
+});
+const secretObject = { kind: 'Secret', metadata: metadata('login'), data: { user: btoa('alpha-value'), password: btoa('bravo-value'), blob: btoa('\x00\xff') } };
+const secretApi = (path: string) => path.endsWith('/secrets/login') ? Response.json(secretObject)
+  : path.includes('/secrets?') ? secretTable('login') : undefined;
+
+it('links a claim to its volume and opens the claim of a volume outside the namespace filter', async () => {
+  const { router } = setup({ path: '/workloads/volume-claims', respond: storage });
+  fireEvent.click(await screen.findByRole('link', { name: 'pv-team-a' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/workloads/volumes/pv-team-a'));
+  expect(await screen.findByRole('dialog', { name: 'Volume · pv-team-a' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.change(screen.getByLabelText('Namespace'), { target: { value: 'team-a' } });
+  expect(screen.getAllByRole('rowheader')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('link', { name: 'team-b/data' }));
+  const detail = within(await screen.findByRole('dialog', { name: 'Volume claim · data' }));
+  expect(await detail.findByText('team-b')).toBeTruthy();
+  expect(detail.queryByRole('alert')).toBeNull();
+  expect((screen.getByLabelText('Namespace', { selector: 'select' }) as HTMLSelectElement).value).toBe('team-a');
+});
+
+it('identifies a claim recreated after the volume was bound', async () => {
+  setup({ path: '/workloads/volumes', respond: path => path === '/api/v1/persistentvolumeclaims'
+    ? Response.json({ items: [claim('data', 'team-a', false, 'recreated')] }) : storage(path) });
+  fireEvent.click(await screen.findByRole('link', { name: 'team-a/data' }));
+  expect(await screen.findByText(/recreated with the same name/)).toBeTruthy();
+});
+
+it('shows volume names as text and denies volume and foreign claim URLs without any request', async () => {
+  const first = setup({ allowed: false, path: '/workloads/volume-claims', respond: storage });
+  expect(await screen.findByRole('cell', { name: 'pv-team-a' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'pv-team-a' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Volumes' })).toBeNull();
+  for (const path of ['/workloads/volumes', '/workloads/volumes/pv-team-a', '/workloads/volume-claims/team-b/data']) {
+    await act(async () => { await first.router.navigate({ to: path }); });
+    expect(await screen.findByText('Access denied')).toBeTruthy();
+  }
+  expect(gets(first.fetch).every(path => path.includes('/namespaces/team-a/'))).toBe(true);
+});
+
+it('shows ConfigMap text and only the size of binary keys', async () => {
+  setup({ path: '/workloads/configmaps', respond: path => path === '/api/v1/configmaps' ? Response.json({ items: [
+    { metadata: metadata('settings'), data: { conf: 'mode=on' }, binaryData: { logo: btoa('\x00\x01\x02') } }
+  ] }) : undefined });
+  fireEvent.click(await screen.findByRole('button', { name: 'settings' }));
+  const detail = within(screen.getByRole('dialog'));
+  expect(detail.getByText('mode=on')).toBeTruthy();
+  expect(detail.getByText('Binary data, 3 bytes')).toBeTruthy();
+});
+
+it('reveals one Secret value at a time and masks it again after closing', async () => {
+  const { fetch } = setup({ allowed: false, path: '/workloads/secrets', respond: secretApi });
+  const open = async () => { fireEvent.click(await screen.findByRole('button', { name: 'login' })); return within(screen.getByRole('dialog')); };
+  await screen.findByRole('button', { name: 'login' });
+  expect(gets(fetch).filter(path => path.includes('/secrets'))).toEqual(['/api/v1/namespaces/team-a/secrets?includeObject=None']);
+  let detail = await open();
+  fireEvent.click(await detail.findByRole('button', { name: 'Show password' }));
+  expect(detail.getByText('bravo-value')).toBeTruthy();
+  expect(detail.queryByText('alpha-value')).toBeNull();
+  fireEvent.click(detail.getByRole('button', { name: 'Show blob' }));
+  expect(detail.getByText('Binary data, 2 bytes')).toBeTruthy();
+  fireEvent.click(detail.getByRole('button', { name: 'Close' }));
+  detail = await open();
+  await detail.findByRole('button', { name: 'Show password' });
+  expect(detail.getAllByText('Value hidden')).toHaveLength(3);
+});
+
+it('allows listing Secrets without reading a single one', async () => {
+  const { fetch } = setup({ allowed: false, path: '/workloads/secrets', respond: (path, init) => {
+    if (path.endsWith('/selfsubjectaccessreviews')) {
+      const { resource, verb } = JSON.parse(String(init?.body)).spec.resourceAttributes;
+      if (resource === 'secrets') return Response.json({ status: { allowed: verb === 'list' } });
+    }
+    return secretApi(path);
+  } });
+  fireEvent.click(await screen.findByRole('button', { name: 'login' }));
+  expect(await screen.findByText('Access denied')).toBeTruthy();
+  expect(gets(fetch).some(path => path.endsWith('/secrets/login'))).toBe(false);
+});
+
+it('omits a denied namespace, marks the Secret list incomplete and lists only the filtered namespace', async () => {
+  const { fetch } = setup({ path: '/workloads/secrets', respond: path => path.includes('/team-b/secrets')
+    ? Response.json({}, { status: 403 }) : secretApi(path) });
+  expect(await screen.findByText(/Results are incomplete.*team-b/)).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Secrets table' })).getByRole('cell', { name: 'team-a' })).toBeTruthy();
+  fetch.mockClear();
+  fireEvent.change(screen.getByLabelText('Namespace'), { target: { value: 'team-a' } });
+  await waitFor(() => expect(screen.queryByText(/Results are incomplete/)).toBeNull());
+  expect(gets(fetch).filter(path => path.includes('/secrets')).every(path => path.includes('/team-a/'))).toBe(true);
+});
+
+it('ignores a late Secret list from the previous namespace', async () => {
+  let release: (response: Response) => void = () => {};
+  setup({ path: '/workloads/secrets', respond: path => path.includes('/team-b/secrets?')
+    ? new Promise<Response>(resolve => { release = resolve; }) : secretApi(path) });
+  await screen.findByRole('button', { name: 'login' });
+  fireEvent.change(screen.getByLabelText('Namespace'), { target: { value: 'team-a' } });
+  await act(async () => { release(secretTable('late')); });
+  expect(await screen.findByRole('button', { name: 'login' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'late' })).toBeNull();
+});
+
+it('warns before Secret YAML and keeps parser output free of its content', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { fetch } = setup({ allowed: false, path: '/workloads/secrets', respond: secretApi });
+  const reads = () => gets(fetch).filter(path => path.endsWith('/secrets/login')).length;
+  fireEvent.click(await screen.findByRole('button', { name: 'YAML' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(reads()).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'YAML' }));
+  expect(screen.queryByLabelText('Resource YAML')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show YAML' }));
+  const editor = await screen.findByLabelText('Resource YAML');
+  expect(reads()).toBe(1);
+  fireEvent.change(editor, { target: { value: 'data:\n  key: "charlie-value' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/^The YAML is not valid at line \d+\.$/);
+  fireEvent.change(editor, { target: { value: 'metadata: { name: other }\ndata: { key: !odd charlie-value }' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('The resource name must match the selected resource.')).toBeTruthy();
+  expect(warn.mock.calls.flat().map(String).join()).not.toContain('charlie-value');
+  warn.mockRestore();
+});
+
+it('hides Secrets without list permission and shows no error', async () => {
+  const { fetch, router } = setup({ allowed: false, path: '/workloads/configmaps', respond: path =>
+    path.endsWith('/selfsubjectaccessreviews') ? Response.json({ status: { allowed: false } }) : undefined });
+  await screen.findByRole('region', { name: 'ConfigMaps table' });
+  expect(screen.queryByRole('link', { name: 'Secrets' })).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async () => { await router.navigate({ to: '/workloads/secrets' }); });
+  expect(await screen.findByText('Access denied')).toBeTruthy();
+  expect(gets(fetch).some(path => path.includes('/secrets'))).toBe(false);
 });
