@@ -19,7 +19,7 @@
 | `task-106` | Traffic 路徑模擬 | opus | [sol v1](../01-planning/sol-plan-task-106.md) | **neon** [審查通過](../02-peer-review/neon-review-task-106.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-107` | Catalog 後端同步與資料 | sol | [opus v1](../01-planning/opus-plan-task-107.md) | **neon** [審查通過](../02-peer-review/neon-review-task-107.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-108` | Catalog 介面與來源管理 | neon | [sol v1](../01-planning/sol-plan-task-108.md) | **opus** [審查通過](../02-peer-review/opus-review-task-108.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-109` | 部署、dev 範例與 build 腳本 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-109` | 部署、dev 範例與 build 腳本 | sol | [opus v1](../01-planning/opus-plan-task-109.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 
 `USER VERIFIED` 由受使用者委任的 Owner 模型實測後登記；使用者本人的裁決另外標明。
 
@@ -88,3 +88,6 @@
 | 2026-12-31 11:17 | task-108 | CODE_REVIEW | **Reviewer：opus（claude-opus-5-6）**，run 0134，approve：無 Major；AC1、AC29–AC32、AC35、AC36 皆有佐證，五項前端檢查重跑全數通過；5 項 Minor 不阻擋，建議優先處理 Markdown 標題正規表示式的效能問題 |
 | 2026-12-31 11:18 | task-108 | HANDOFF | **Implementer：neon（gemini-4-neon-high）**，run 0135，done：完成 task-108 HANDOFF，交付驗收卡 v1（5 條可觀察驗收項目）與 walkthrough，未更動任何產品檔案 |
 | 2026-12-31 11:22 | task-108 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0136，approve：task-108 驗收卡 v1 全部 5 條實測通過（Artifact Hub 卡片與複合篩選及按需零詳情請求、Chart 詳情重整／安全 Markdown／128 KiB 截斷／隱藏空維護者、管理員來源管理與 URL 驗證／即時同步及 dev/alice 零來源請求隔離、來源刪除跨專案 release 影響揭露與既有 release 保留、全站品質與截圖檢視），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 11:22 | task-109 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0137，done：依輪替提議指派 task-109 角色：Planner=opus、Implementer=sol、Reviewer=neon。 |
+| 2026-12-31 11:26 | task-109 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0138，done：task-109 v1 計畫完成：Ingress origin/cookie 設定、dev 範例、image 建置腳本、K8s 1.37/1.38 支援與全 phase 最終確認 |
+| 2026-12-31 12:56 | task-109 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0140，approve：task-109 計畫 v1 完整涵蓋需求 37–41、AC37–43 與全 phase 共通驗收 AC1–AC3，周延處理 Helm Ingress 驗證／布林與字串判讀／萬用字元 host 安全、修正 watch.ts 非安全內容下 crypto.randomUUID() 問題，並規劃 dev-owner.yaml 與 build-images.sh 完整離線驗證，同意所列 4 項規劃決策；20 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
