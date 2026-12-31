@@ -17,7 +17,7 @@
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** [審查通過](../02-peer-review/neon-review-task-104.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** [審查通過](../02-peer-review/sol-review-task-105-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-106` | Traffic 路徑模擬 | opus | [sol v1](../01-planning/sol-plan-task-106.md) | **neon** [審查通過](../02-peer-review/neon-review-task-106.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-107` | Catalog 後端同步與資料 | sol | [opus v1](../01-planning/opus-plan-task-107.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-107` | Catalog 後端同步與資料 | sol | [opus v1](../01-planning/opus-plan-task-107.md) | **neon** [審查通過](../02-peer-review/neon-review-task-107.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-108` | Catalog 介面與來源管理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-109` | 部署、dev 範例與 build 腳本 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 
@@ -77,3 +77,7 @@
 | 2026-12-31 10:35 | task-107 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0123，done：依輪替提議指派 task-107 角色：Planner=opus、Implementer=sol、Reviewer=neon。 |
 | 2026-12-31 10:39 | task-107 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0124，done：task-107 v1 計畫完成：每 chart 最新 10 版加使用中版本保護、獨立詳情 CRD、壞項目隔離與同步狀態 |
 | 2026-12-31 10:40 | task-107 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0125，approve：task-107 計畫 v1 完整涵蓋需求 29–33、35 後端與 AC2、AC3、AC31、AC33、AC34，設計 CatalogChartDetail 分離 CRD、保留 parse_index 完整版本供 render_release 使用、以 SemVer 全序截留最新 10 版加 release 引用版、per-chart 剪枝隔離與 Syncing/Ready 狀態契約，並同意所列 4 項規劃決策；11 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
+| 2026-12-31 10:50 | task-107 | IMPLEMENT | **Implementer：sol（gpt-6.2-sol）**，run 0126，done：已交付 Catalog 最新 10 版與 release 引用保留、獨立詳情 CRD、逐 chart 失敗隔離及同步狀態；77 項 Rust 測試、離線 E2E、Clippy 與 CRD 一致性檢查均通過，報告與審查請求已完成。 |
+| 2026-12-31 10:52 | task-107 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0127，approve：task-107 達成 AC2/3/31-Backend/33/34 與 Catalog 後端同步契約，fmt/clippy/77 項 Rust 測試/crdgen/offline E2E 與雙目錄 CRD 驗證全數通過，無 Major 問題，APPROVED |
+| 2026-12-31 10:54 | task-107 | HANDOFF | **Implementer：sol（gpt-6.2-sol）**，run 0128，done：已交付 task-107 驗收卡 v1 與 walkthrough，包含五項可觀察結果、離線測試指令及 CRD 重產比對步驟，供 Owner 執行 ACCEPT。 |
+| 2026-12-31 10:56 | task-107 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0129，approve：task-107 驗收卡 v1 全部 5 條實測通過（workspace 77 測試與離線 E2E 173 項 RBAC 稽核、來源同步與故障隔離、6000 版截留最新 10 版加 release 保護與剪枝前重查、CatalogTemplate 與 CatalogChartDetail 內容分離及 128 KiB UTF-8 截斷、暫存 crdgen 與 Cargo 相依比對零差異），已記錄驗收證據並將任務檔設為 CLOSED。 |

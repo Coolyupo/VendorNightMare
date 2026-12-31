@@ -57,6 +57,13 @@ def rows():
     for name in ("admin", "edit", "view"):
         yield CONTROLLER, True, "bind", RBAC, "clusterroles", name, None
     yield PREFLIGHT, True, "get", CORE, "configmaps", "extension-apiserver-authentication", "kube-system"
+    for verb in ("get", "list", "watch"):
+        for account in (GATEWAY, CONTROLLER):
+            yield account, True, verb, "catalog.akuma.io", "catalogchartdetails", None, None
+    for verb in ("create", "patch", "delete"):
+        yield CONTROLLER, True, verb, "catalog.akuma.io", "catalogchartdetails", None, None
+    for verb in ("create", "update", "patch", "delete", "deletecollection"):
+        yield GATEWAY, False, verb, "catalog.akuma.io", "catalogchartdetails", None, None
 
     # CA private key and other platform Secrets.
     for account in (GATEWAY, APISERVER, PREFLIGHT, DEPLOYER):

@@ -5,6 +5,7 @@
 //!   while impersonating the release namespace's `akuma-catalog-deployer` ServiceAccount, so a chart
 //!   can never do more than that ServiceAccount's RBAC allows.
 
+use std::cmp::Ordering as VersionOrder;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -36,12 +37,13 @@ use kube::runtime::controller::{Action, Config as ControllerConfig, Controller};
 use kube::runtime::{reflector, watcher, WatchStreamExt};
 use kube::{Client, Resource, ResourceExt};
 use platform_api_types::catalog::{
-    CatalogRelease, CatalogSource, CatalogTemplate, CatalogTemplateSpec, DeployedResourceRef,
-    ReleasePhase,
+    CatalogChartDetail, CatalogChartDetailSpec, CatalogRelease, CatalogSource, CatalogTemplate,
+    CatalogTemplateSpec, DeployedResourceRef, Maintainer, ReleasePhase,
 };
 use platform_api_types::common::{Condition, CREDENTIALS_NAMESPACE, TENANT_LABEL_KEY};
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
+use serde_yaml_ng::Value as Yaml;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::signal::unix::{signal, SignalKind};
@@ -52,15 +54,19 @@ const RELEASE_UID_LABEL: &str = "catalog.akuma.io/release-uid";
 const FINALIZER: &str = "catalog.akuma.io/cleanup";
 const SOURCE_FIELD_MANAGER: &str = "akuma-catalog-source";
 const READY: &str = "Ready";
+const SYNCING: &str = "Syncing";
 const PAUSED: &str = "Paused";
 
 const MAX_INDEX_BYTES: usize = 32 << 20;
 const MAX_ARCHIVE_BYTES: usize = 20 << 20;
 const MAX_UNPACKED_BYTES: usize = 32 << 20;
 const MAX_SCHEMA_BYTES: usize = 256 << 10;
+const MAX_README_BYTES: usize = 128 << 10;
+const MAX_VALUES_BYTES: usize = 512 << 10;
 const MAX_RENDERED_BYTES: usize = 8 << 20;
 const MAX_HELM_STDERR_BYTES: usize = 64 << 10;
 const MAX_CHART_VERSIONS: usize = 5000;
+const VERSIONS_PER_CHART: usize = 10;
 const MAX_MESSAGE_CHARS: usize = 4096;
 const MAX_REDIRECTS: usize = 5;
 const DOWNLOAD_CONCURRENCY: usize = 4;
@@ -351,17 +357,22 @@ impl Fetcher {
             let mut request = Request::get(url.clone())
                 .header(header::USER_AGENT, "akuma-platform-controller")
                 .body(Empty::new())
-                .map_err(|e| failed(e.to_string()))?;
+                .map_err(|_| failed("could not build HTTP request".into()))?;
             if let Some(auth) = auth.filter(|a| origin(&url).as_ref() == Some(&a.origin)) {
                 request
                     .headers_mut()
                     .insert(header::AUTHORIZATION, auth.header.clone());
             }
-            let response = self
-                .client
-                .request(request)
-                .await
-                .map_err(|e| failed(error_chain(&e)))?;
+            let response = self.client.request(request).await.map_err(|e| {
+                failed(
+                    if e.is_connect() {
+                        "connection failed"
+                    } else {
+                        "HTTP request failed"
+                    }
+                    .into(),
+                )
+            })?;
             let status = response.status();
             if status.is_redirection() {
                 let location = response
@@ -387,7 +398,7 @@ impl Fetcher {
                     if e.is::<http_body_util::LengthLimitError>() {
                         failed(format!("response exceeds {limit} bytes"))
                     } else {
-                        failed(error_chain(e.as_ref()))
+                        failed("could not read HTTP response body".into())
                     }
                 });
         }
@@ -520,7 +531,7 @@ fn auth_header(secret: &Secret) -> Result<HeaderValue, Failure> {
 #[derive(Deserialize)]
 struct RawIndex {
     #[serde(default)]
-    entries: Option<BTreeMap<String, Option<Vec<Value>>>>,
+    entries: Option<BTreeMap<String, Yaml>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -550,17 +561,122 @@ struct ChartVersion {
     digest: String,
     url: Uri,
     entry: IndexEntry,
+    metadata: IndexMetadata,
+}
+
+#[derive(Clone, Debug, Default)]
+struct IndexMetadata {
+    app_version: Option<String>,
+    created: Option<String>,
+    kube_version: Option<String>,
+    home: Option<String>,
+    sources: Vec<String>,
+    maintainers: Vec<Maintainer>,
+}
+
+impl IndexMetadata {
+    fn read(entry: &Yaml) -> Self {
+        let scalar = |key: &str| match entry.get(key)? {
+            Yaml::String(text) => Some(text.clone()),
+            Yaml::Number(number) => Some(number.to_string()),
+            _ => None,
+        };
+        let strings = |key: &str| {
+            entry
+                .get(key)
+                .and_then(Yaml::as_sequence)
+                .into_iter()
+                .flatten()
+        };
+        Self {
+            app_version: scalar("appVersion").and_then(|s| metadata_text(&s, 128)),
+            kube_version: scalar("kubeVersion").and_then(|s| metadata_text(&s, 256)),
+            created: entry["created"]
+                .as_str()
+                .filter(|date| {
+                    time::OffsetDateTime::parse(
+                        date,
+                        &time::format_description::well_known::Rfc3339,
+                    )
+                    .is_ok()
+                })
+                .map(str::to_owned),
+            home: metadata_url(&entry["home"]),
+            sources: strings("sources")
+                .filter_map(metadata_url)
+                .take(20)
+                .collect(),
+            maintainers: strings("maintainers")
+                .filter_map(|record| {
+                    Some(Maintainer {
+                        name: metadata_text(record["name"].as_str()?, 256)?,
+                        email: record["email"].as_str().and_then(|s| metadata_text(s, 256)),
+                        url: metadata_url(&record["url"]),
+                    })
+                })
+                .take(20)
+                .collect(),
+        }
+    }
+}
+
+fn metadata_text(text: &str, max: usize) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.chars().take(max).collect())
+}
+
+fn metadata_url(value: &Yaml) -> Option<String> {
+    let text = value.as_str()?;
+    (text.len() <= 2048 && parse_http_url(text).is_ok()).then(|| text.to_owned())
+}
+
+#[derive(Clone, Debug)]
+struct ChartProblem {
+    chart: String,
+    version: Option<String>,
+    position: Option<usize>,
+    detail: String,
+}
+
+impl std::fmt::Display for ChartProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", diagnostic_label(&self.chart))?;
+        if let Some(version) = &self.version {
+            write!(f, " {}", diagnostic_label(version))?;
+        }
+        if let Some(position) = self.position {
+            write!(f, "[{position}]")?;
+        }
+        write!(f, ": {}", self.detail)
+    }
+}
+
+fn diagnostic_label(text: &str) -> String {
+    // Index fields are untrusted and sometimes contain full URLs rather than chart identifiers.
+    let label = text.split(['?', '#']).next().unwrap_or_default();
+    if label.contains('@') {
+        return "[redacted]".to_string();
+    }
+    truncate(label, 250)
 }
 
 /// A repository index: usable chart versions plus a description of every unusable entry.
 struct RepositoryIndex {
     charts: Vec<ChartVersion>,
-    problems: Vec<String>,
+    problems: Vec<ChartProblem>,
 }
 
 fn parse_index(bytes: &[u8], index_url: &Uri) -> Result<RepositoryIndex, Failure> {
-    let raw: RawIndex = serde_yaml_ng::from_slice(bytes)
-        .map_err(|e| Failure::new("InvalidIndex", format!("index.yaml: {e}")))?;
+    let raw: RawIndex = serde_yaml_ng::from_slice(bytes).map_err(|err| {
+        let location = err
+            .location()
+            .map(|at| format!(" at line {}, column {}", at.line(), at.column()))
+            .unwrap_or_default();
+        Failure::new(
+            "InvalidIndex",
+            format!("index.yaml is not a valid repository index{location}"),
+        )
+    })?;
     let entries = raw
         .entries
         .ok_or_else(|| Failure::new("InvalidIndex", "index.yaml has no `entries`"))?;
@@ -568,7 +684,26 @@ fn parse_index(bytes: &[u8], index_url: &Uri) -> Result<RepositoryIndex, Failure
     let mut problems = Vec::new();
     let mut seen = BTreeSet::new();
     for (key, versions) in entries {
-        for (position, value) in versions.into_iter().flatten().enumerate() {
+        let versions = match versions {
+            Yaml::Null => continue,
+            Yaml::Sequence(versions) => versions,
+            _ => {
+                problems.push(ChartProblem {
+                    chart: key,
+                    version: None,
+                    position: None,
+                    detail: "expected a list of versions".into(),
+                });
+                continue;
+            }
+        };
+        for (position, value) in versions.into_iter().enumerate() {
+            let chart = value["name"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&key)
+                .to_owned();
+            let version = value["version"].as_str().map(str::to_owned);
             match parse_entry(value, index_url) {
                 Ok(Some(chart)) => {
                     let identity = (
@@ -581,25 +716,23 @@ fn parse_index(bytes: &[u8], index_url: &Uri) -> Result<RepositoryIndex, Failure
                     }
                 }
                 Ok(None) => {}
-                Err(detail) => problems.push(format!("{key}[{position}]: {detail}")),
+                Err(detail) => problems.push(ChartProblem {
+                    chart,
+                    version,
+                    position: Some(position),
+                    detail,
+                }),
             }
         }
-    }
-    if charts.len() > MAX_CHART_VERSIONS {
-        return Err(Failure::new(
-            "IndexTooLarge",
-            format!(
-                "repository lists {} chart versions; at most {MAX_CHART_VERSIONS} are supported",
-                charts.len()
-            ),
-        ));
     }
     Ok(RepositoryIndex { charts, problems })
 }
 
 /// `Ok(None)` skips library charts, which can never be rendered on their own.
-fn parse_entry(value: Value, index_url: &Uri) -> Result<Option<ChartVersion>, String> {
-    let entry: IndexEntry = serde_json::from_value(value).map_err(|e| e.to_string())?;
+fn parse_entry(value: Yaml, index_url: &Uri) -> Result<Option<ChartVersion>, String> {
+    let metadata = IndexMetadata::read(&value);
+    let entry: IndexEntry =
+        serde_yaml_ng::from_value(value).map_err(|_| "invalid chart entry fields".to_string())?;
     if entry.chart_type.as_deref() == Some("library") {
         return Ok(None);
     }
@@ -608,28 +741,104 @@ fn parse_entry(value: Value, index_url: &Uri) -> Result<Option<ChartVersion>, St
     if !printable(&entry.name) || !printable(&entry.version) {
         return Err("invalid chart name or version".into());
     }
-    let label = format!("{} {}", entry.name, entry.version);
     let digest = entry.digest.as_deref().unwrap_or_default();
     let digest = digest
         .strip_prefix("sha256:")
         .unwrap_or(digest)
         .to_ascii_lowercase();
     if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(format!("{label} has no valid SHA-256 digest"));
+        return Err("no valid SHA-256 digest".into());
     }
     let reference = entry
         .urls
         .as_ref()
         .and_then(|urls| urls.first())
-        .ok_or_else(|| format!("{label} has no download URL"))?;
-    let url = resolve_url(index_url, reference).map_err(|e| format!("{label}: {}", e.message))?;
+        .ok_or_else(|| "no download URL".to_string())?;
+    let url = resolve_url(index_url, reference).map_err(|e| e.message)?;
     Ok(Some(ChartVersion {
         chart: entry.name.clone(),
         version: entry.version.clone(),
         digest,
         url,
         entry,
+        metadata,
     }))
+}
+
+struct Version<'a> {
+    core: [&'a str; 3],
+    pre: Option<&'a str>,
+}
+
+impl<'a> Version<'a> {
+    fn parse(raw: &'a str) -> Option<Self> {
+        fn identifiers(text: &str) -> bool {
+            text.split('.').all(|id| {
+                !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+        }
+        let raw = raw.strip_prefix('v').unwrap_or(raw);
+        let (precedence, build) = raw
+            .split_once('+')
+            .map_or((raw, None), |(v, b)| (v, Some(b)));
+        let (core, pre) = precedence
+            .split_once('-')
+            .map_or((precedence, None), |(v, p)| (v, Some(p)));
+        if build.is_some_and(|b| !identifiers(b)) || pre.is_some_and(|p| !identifiers(p)) {
+            return None;
+        }
+        let mut numbers = ["0"; 3];
+        for (index, part) in core.split('.').enumerate() {
+            if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            *numbers.get_mut(index)? = part;
+        }
+        Some(Self { core: numbers, pre })
+    }
+}
+
+fn number_order(a: &str, b: &str) -> VersionOrder {
+    let a = a.trim_start_matches('0');
+    let b = b.trim_start_matches('0');
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+fn version_order(a: &str, b: &str) -> VersionOrder {
+    match (Version::parse(a), Version::parse(b)) {
+        (Some(a), Some(b)) => a
+            .core
+            .into_iter()
+            .zip(b.core)
+            .map(|(a, b)| number_order(a, b))
+            .find(|order| *order != VersionOrder::Equal)
+            .unwrap_or_else(|| match (a.pre, b.pre) {
+                (Some(a), Some(b)) => {
+                    let order = a
+                        .split('.')
+                        .zip(b.split('.'))
+                        .map(|(a, b)| {
+                            match (
+                                a.bytes().all(|b| b.is_ascii_digit()),
+                                b.bytes().all(|b| b.is_ascii_digit()),
+                            ) {
+                                (true, true) => number_order(a, b),
+                                (true, false) => VersionOrder::Less,
+                                (false, true) => VersionOrder::Greater,
+                                (false, false) => a.cmp(b),
+                            }
+                        })
+                        .find(|order| *order != VersionOrder::Equal);
+                    order.unwrap_or_else(|| a.split('.').count().cmp(&b.split('.').count()))
+                }
+                (None, Some(_)) => VersionOrder::Greater,
+                (Some(_), None) => VersionOrder::Less,
+                (None, None) => VersionOrder::Equal,
+            }),
+        (Some(_), None) => VersionOrder::Greater,
+        (None, Some(_)) => VersionOrder::Less,
+        (None, None) => a.cmp(b),
+    }
 }
 
 /// Opened repository of one `CatalogSource`.
@@ -691,8 +900,8 @@ impl<'a> Repository<'a> {
             return Err(Failure::new(
                 "DigestMismatch",
                 format!(
-                    "{} {}: archive digest {actual} does not match index digest {}",
-                    chart.chart, chart.version, chart.digest
+                    "archive digest {actual} does not match index digest {}",
+                    chart.digest
                 ),
             ));
         }
@@ -712,31 +921,67 @@ async fn blocking<T: Send + 'static>(
 // Chart archive (.tgz) reading: in memory only, nothing is ever unpacked to disk
 // ---------------------------------------------------------------------------------------------
 
-/// Reads the chart's top-level `values.schema.json`. Oversized or non-object schemas are ignored:
-/// the Console then falls back to YAML and Helm still validates against the schema when rendering.
-fn read_values_schema(archive: &[u8]) -> Result<Option<Value>, Failure> {
+#[derive(Default)]
+struct ChartContent {
+    schema: Option<Value>,
+    readme: Option<String>,
+    readme_truncated: bool,
+    default_values: Option<String>,
+    default_values_omitted: bool,
+}
+
+/// Extracts only regular files directly below the chart root, without writing to disk.
+fn read_chart_content(archive: &[u8]) -> Result<ChartContent, Failure> {
     let tar = gunzip(archive, MAX_UNPACKED_BYTES)
         .map_err(|detail| Failure::new("InvalidArchive", detail))?;
+    let mut content = ChartContent::default();
     let mut rest = tar.as_slice();
+    let (mut saw_schema, mut saw_readme, mut saw_values) = (false, false, false);
     while rest.len() >= 512 && rest[..512].iter().any(|b| *b != 0) {
         let (head, body) = rest.split_at(512);
         let size = tar_number(&head[124..136])
             .filter(|size| *size <= body.len())
             .ok_or_else(|| Failure::new("InvalidArchive", "corrupt tar header"))?;
-        let name = tar_text(&head[..100]);
+        let mut name = tar_text(&head[..100]);
+        // POSIX ustar stores part of the path in the prefix field. GNU uses that space differently.
+        if &head[257..263] == b"ustar\0" && head[345] != 0 {
+            name = format!("{}/{}", tar_text(&head[345..500]), name);
+        }
         let name = name.strip_prefix("./").unwrap_or(&name);
-        let is_schema = matches!(name.split_once('/'), Some((_, "values.schema.json")));
-        if is_schema && matches!(head[156], b'0' | 0) {
-            if size > MAX_SCHEMA_BYTES {
-                return Ok(None);
+        if let Some((root, file)) = name.split_once('/').filter(|(root, _)| !root.is_empty()) {
+            if root != "." && root != ".." && matches!(head[156], b'0' | 0) {
+                let data = &body[..size];
+                if file == "values.schema.json" && !saw_schema {
+                    saw_schema = true;
+                    if size <= MAX_SCHEMA_BYTES {
+                        content.schema = serde_json::from_slice::<Value>(data)
+                            .ok()
+                            .filter(Value::is_object);
+                    }
+                } else if file.eq_ignore_ascii_case("README.md") && !saw_readme {
+                    saw_readme = true;
+                    // Lossy UTF-8 decoding never shortens the input. Read one extra character
+                    // to find the boundary without allocating a string for an oversized document.
+                    let prefix_len = data.len().min(MAX_README_BYTES + 4);
+                    let text = String::from_utf8_lossy(&data[..prefix_len]);
+                    let end = text.floor_char_boundary(MAX_README_BYTES.min(text.len()));
+                    content.readme_truncated = end < text.len() || prefix_len < data.len();
+                    content.readme = Some(text[..end].to_string());
+                } else if file == "values.yaml" && !saw_values {
+                    saw_values = true;
+                    content.default_values = (size <= MAX_VALUES_BYTES)
+                        .then(|| std::str::from_utf8(data).ok().map(str::to_owned))
+                        .flatten();
+                    content.default_values_omitted = content.default_values.is_none();
+                }
             }
-            return Ok(serde_json::from_slice::<Value>(&body[..size])
-                .ok()
-                .filter(Value::is_object));
+        }
+        if saw_schema && saw_readme && saw_values {
+            break;
         }
         rest = body.get(size.div_ceil(512) * 512..).unwrap_or_default();
     }
-    Ok(None)
+    Ok(content)
 }
 
 fn tar_text(field: &[u8]) -> String {
@@ -992,17 +1237,61 @@ async fn reconcile_source(ctx: &Ctx, name: &str) -> Result<Action, Failure> {
         return Ok(Action::await_change());
     }
 
-    let outcome = sync_source(ctx, &source).await;
-    let count = source_templates(ctx, name).await?.len();
     let mut status = source.status.clone().unwrap_or_default();
-    status.template_count = i32::try_from(count).unwrap_or(i32::MAX);
-    let (ready, reason, message) = match &outcome {
-        Ok(()) => {
-            status.last_sync_time = Some(now());
-            (true, "Synced", format!("{count} chart versions available"))
+    set_condition(
+        &mut status.conditions,
+        SYNCING,
+        true,
+        "Synchronizing",
+        "Synchronizing repository index",
+        source.metadata.generation,
+    );
+    api.patch_status(
+        name,
+        &PatchParams::default(),
+        &Patch::Merge(json!({ "status": status })),
+    )
+    .await
+    .map_err(|e| Failure::kube("starting CatalogSource sync", &e))?;
+
+    let outcome = sync_source(ctx, &source).await;
+    let count = match source_templates(ctx, name).await {
+        Ok(templates) => {
+            status.template_count = i32::try_from(templates.len()).unwrap_or(i32::MAX);
+            Ok(templates.len())
         }
-        Err(failure) => (false, failure.reason, failure.message.clone()),
+        Err(failure) => Err(failure),
     };
+    let (ready, reason, message) = match (outcome, count) {
+        (Ok(problems), Ok(count)) => {
+            status.last_sync_time = Some(now());
+            if problems.is_empty() {
+                (true, "Synced", format!("{count} chart versions available"))
+            } else {
+                let mut shown: Vec<_> = problems.iter().map(ToString::to_string).collect();
+                shown.sort();
+                shown.truncate(10);
+                (
+                    false,
+                    "SyncIncomplete",
+                    format!(
+                        "{} chart entries failed; affected charts kept their existing versions: {}",
+                        problems.len(),
+                        shown.join("; ")
+                    ),
+                )
+            }
+        }
+        (Err(failure), _) | (_, Err(failure)) => (false, failure.reason, failure.message),
+    };
+    set_condition(
+        &mut status.conditions,
+        SYNCING,
+        false,
+        "SyncFinished",
+        "Repository synchronization finished",
+        source.metadata.generation,
+    );
     set_condition(
         &mut status.conditions,
         READY,
@@ -1011,15 +1300,13 @@ async fn reconcile_source(ctx: &Ctx, name: &str) -> Result<Action, Failure> {
         &message,
         source.metadata.generation,
     );
-    if source.status.as_ref() != Some(&status) {
-        api.patch_status(
-            name,
-            &PatchParams::default(),
-            &Patch::Merge(json!({ "status": status })),
-        )
-        .await
-        .map_err(|e| Failure::kube("updating CatalogSource status", &e))?;
-    }
+    api.patch_status(
+        name,
+        &PatchParams::default(),
+        &Patch::Merge(json!({ "status": status })),
+    )
+    .await
+    .map_err(|e| Failure::kube("finishing CatalogSource sync", &e))?;
     let interval = source.spec.sync_interval_seconds.max(30).unsigned_abs();
     Ok(Action::requeue(Duration::from_secs(interval)))
 }
@@ -1036,149 +1323,352 @@ async fn source_templates(ctx: &Ctx, source: &str) -> Result<Vec<CatalogTemplate
         .collect())
 }
 
-/// Publishes every verified chart version. Any bad entry fails the sync as a whole: valid versions
-/// stay published, and no template is removed until a later sync verifies completely.
-async fn sync_source(ctx: &Ctx, source: &CatalogSource) -> Result<(), Failure> {
+async fn release_references(ctx: &Ctx) -> Result<BTreeSet<String>, Failure> {
+    let releases = Api::<CatalogRelease>::all(ctx.client.clone())
+        .list(&ListParams::default())
+        .await
+        .map_err(|e| Failure::kube("listing CatalogReleases", &e))?;
+    Ok(releases
+        .items
+        .into_iter()
+        .map(|release| release.spec.template_ref.name)
+        .collect())
+}
+
+struct SelectedVersion<'a> {
+    chart: &'a ChartVersion,
+    name: String,
+    latest: bool,
+}
+
+fn select_versions<'a>(
+    index: &'a RepositoryIndex,
+    source: &str,
+    referenced: &BTreeSet<String>,
+) -> (Vec<SelectedVersion<'a>>, Vec<ChartProblem>) {
+    let mut by_chart: BTreeMap<&str, Vec<&ChartVersion>> = BTreeMap::new();
+    for chart in &index.charts {
+        by_chart.entry(&chart.chart).or_default().push(chart);
+    }
+    let mut selected = Vec::new();
+    let mut cutoffs = BTreeMap::new();
+    for (chart_name, mut entries) in by_chart {
+        entries.sort_by(|a, b| version_order(&b.version, &a.version));
+        let mut versions = BTreeSet::new();
+        for (position, chart) in entries.into_iter().enumerate() {
+            let version = chart.version.as_str();
+            let regular = versions.len() < VERSIONS_PER_CHART && versions.insert(version);
+            if regular && versions.len() == VERSIONS_PER_CHART {
+                cutoffs.insert(chart_name, version);
+            }
+            let name = template_name(source, chart);
+            if regular || referenced.contains(&name) {
+                selected.push(SelectedVersion {
+                    chart,
+                    name,
+                    latest: position == 0,
+                });
+            }
+        }
+    }
+    let problems = index
+        .problems
+        .iter()
+        .filter(|problem| {
+            !cutoffs
+                .get(problem.chart.as_str())
+                .zip(problem.version.as_deref())
+                .is_some_and(|(cutoff, version)| {
+                    version_order(version, cutoff) == VersionOrder::Less
+                })
+        })
+        .cloned()
+        .collect();
+    (selected, problems)
+}
+
+async fn sync_source(ctx: &Ctx, source: &CatalogSource) -> Result<Vec<ChartProblem>, Failure> {
+    // Index-level failures leave both sets of published objects untouched.
     let repository = Repository::open(ctx, source).await?;
-    let existing: HashMap<String, CatalogTemplate> = source_templates(ctx, &source.name_any())
+    let source_name = source.name_any();
+    let referenced = release_references(ctx).await?;
+    let (selected, mut problems) = select_versions(&repository.index, &source_name, &referenced);
+    if selected.len() > MAX_CHART_VERSIONS {
+        return Err(Failure::new("IndexTooLarge", format!(
+            "repository selects {} chart versions for publication; at most {MAX_CHART_VERSIONS} are supported", selected.len()
+        )));
+    }
+    let existing: HashMap<String, CatalogTemplate> = source_templates(ctx, &source_name)
         .await?
         .into_iter()
-        .map(|t| (t.name_any(), t))
+        .map(|template| (template.name_any(), template))
+        .collect();
+    let details_api = Api::<CatalogChartDetail>::all(ctx.client.clone());
+    let details: HashMap<String, CatalogChartDetail> = details_api
+        .list(&ListParams::default())
+        .await
+        .map_err(|e| Failure::kube("listing CatalogChartDetails", &e))?
+        .items
+        .into_iter()
+        .filter(|detail| detail.spec.source_name == source_name)
+        .map(|detail| (detail.spec.chart.clone(), detail))
         .collect();
     let owner = source
         .controller_owner_ref(&())
         .map(|owner| OwnerReference {
-            // `blockOwnerDeletion` would need extra RBAC on catalogsources/finalizers.
+            // blockOwnerDeletion would require RBAC on catalogsources/finalizers.
             block_owner_deletion: None,
             ..owner
         })
         .ok_or_else(|| Failure::new("InternalError", "CatalogSource has no UID"))?;
 
-    let mut problems = repository.index.problems.clone();
-    let mut publishing = Vec::with_capacity(repository.index.charts.len());
-    for chart in &repository.index.charts {
-        let current = existing.get(&template_name(&source.name_any(), chart));
-        publishing.push(publish_template(
-            ctx,
-            source,
-            &owner,
-            &repository,
-            chart,
-            current,
+    let publisher = ChartPublisher {
+        templates: Api::all(ctx.client.clone()),
+        details: details_api,
+        repository: &repository,
+        source: &source_name,
+        owner: &owner,
+    };
+    let mut publishing = Vec::with_capacity(selected.len());
+    for version in &selected {
+        publishing.push(publisher.publish(
+            version,
+            existing.get(&version.name),
+            details.get(&version.chart.chart),
         ));
     }
-    let results: Vec<Result<(), String>> = stream::iter(publishing)
+    let results = stream::iter(publishing)
         .buffer_unordered(DOWNLOAD_CONCURRENCY)
-        .collect()
+        .collect::<Vec<_>>()
         .await;
     problems.extend(results.into_iter().filter_map(Result::err));
-    if !problems.is_empty() {
-        problems.sort();
-        let shown = problems.iter().take(10).cloned().collect::<Vec<_>>();
-        return Err(Failure::new(
-            "SyncIncomplete",
-            format!(
-                "{} chart entries failed; existing templates were kept: {}",
-                problems.len(),
-                shown.join("; ")
-            ),
-        ));
-    }
 
-    let wanted: BTreeSet<String> = repository
-        .index
-        .charts
+    let wanted: BTreeSet<_> = selected
         .iter()
-        .map(|chart| template_name(&source.name_any(), chart))
+        .map(|version| version.name.as_str())
         .collect();
-    let stale: Vec<&String> = existing.keys().filter(|n| !wanted.contains(*n)).collect();
-    if stale.is_empty() {
-        return Ok(());
-    }
-    let referenced: BTreeSet<String> = Api::<CatalogRelease>::all(ctx.client.clone())
-        .list(&ListParams::default())
-        .await
-        .map_err(|e| Failure::kube("listing CatalogReleases", &e))?
-        .items
-        .into_iter()
-        .map(|release| release.spec.template_ref.name)
+    let damaged: BTreeSet<_> = problems
+        .iter()
+        .map(|problem| problem.chart.as_str())
         .collect();
-    let templates = Api::<CatalogTemplate>::all(ctx.client.clone());
-    for name in stale.into_iter().filter(|n| !referenced.contains(*n)) {
-        match templates.delete(name, &DeleteParams::default()).await {
-            Ok(_) => {}
-            Err(e) if api_code(&e) == Some(404) => {}
-            Err(e) => return Err(Failure::kube("removing a stale CatalogTemplate", &e)),
+    let stale: Vec<_> = existing
+        .iter()
+        .filter(|(name, template)| {
+            !wanted.contains(name.as_str()) && !damaged.contains(template.spec.chart.as_str())
+        })
+        .collect();
+    let active: BTreeSet<_> = selected
+        .iter()
+        .map(|version| version.chart.chart.as_str())
+        .collect();
+    let detail_candidates: Vec<_> = details
+        .values()
+        .filter(|detail| {
+            !active.contains(detail.spec.chart.as_str())
+                && !damaged.contains(detail.spec.chart.as_str())
+        })
+        .collect();
+    if !stale.is_empty() || !detail_candidates.is_empty() {
+        // Releases created during publication must be considered before any deletion.
+        let referenced = release_references(ctx).await?;
+        for (name, template) in stale {
+            if !referenced.contains(name) {
+                delete_stale(&publisher.templates, name, template.uid()).await?;
+            }
+        }
+        if !detail_candidates.is_empty() {
+            let remaining: BTreeSet<_> = source_templates(ctx, &source_name)
+                .await?
+                .into_iter()
+                .map(|template| template.spec.chart)
+                .collect();
+            for detail in detail_candidates {
+                if !remaining.contains(&detail.spec.chart) {
+                    delete_stale(&publisher.details, &detail.name_any(), detail.uid()).await?;
+                }
+            }
         }
     }
-    Ok(())
+    Ok(problems)
 }
 
-/// Creates or refreshes one template; the archive is only downloaded when it was not verified before.
-async fn publish_template(
-    ctx: &Ctx,
-    source: &CatalogSource,
-    owner: &OwnerReference,
-    repository: &Repository<'_>,
-    chart: &ChartVersion,
-    current: Option<&CatalogTemplate>,
-) -> Result<(), String> {
-    let describe =
-        |failure: Failure| format!("{} {}: {}", chart.chart, chart.version, failure.message);
-    let schema = match current.filter(|t| t.spec.digest == chart.digest) {
-        Some(template) => template.spec.values_schema.clone(),
-        None => {
-            let archive = repository.archive(chart).await.map_err(describe)?;
-            blocking(move || read_values_schema(&archive))
-                .await
-                .map_err(describe)?
-        }
+async fn delete_stale<K>(api: &Api<K>, name: &str, uid: Option<String>) -> Result<(), Failure>
+where
+    K: Clone + std::fmt::Debug + DeserializeOwned,
+{
+    let params = DeleteParams {
+        preconditions: uid.map(|uid| Preconditions {
+            uid: Some(uid),
+            resource_version: None,
+        }),
+        ..DeleteParams::default()
     };
-    let entry = &chart.entry;
-    let text = |value: &Option<String>, max: usize| {
-        value
-            .as_deref()
-            .filter(|v| !v.is_empty())
-            .map(|v| truncate(v, max))
-    };
-    let name = template_name(&source.name_any(), chart);
-    let mut template = CatalogTemplate::new(
-        &name,
-        CatalogTemplateSpec {
-            source_name: source.name_any(),
-            chart: chart.chart.clone(),
-            version: chart.version.clone(),
-            digest: chart.digest.clone(),
-            display_name: chart.chart.clone(),
-            category: text(
-                &entry
-                    .annotations
-                    .as_ref()
-                    .and_then(|a| a.get("category").cloned()),
-                128,
-            ),
-            description: text(&entry.description, 1024),
-            icon: entry
-                .icon
-                .clone()
-                .filter(|i| i.len() <= 2048 && i.starts_with("https://")),
-            values_schema: schema,
-        },
-    );
-    let owned = |t: &CatalogTemplate| t.owner_references().iter().any(|o| o.uid == owner.uid);
-    if current.is_some_and(|t| t.spec == template.spec && owned(t)) {
-        return Ok(());
+    match api.delete(name, &params).await {
+        Ok(_) => Ok(()),
+        Err(e) if api_code(&e) == Some(404) => Ok(()),
+        Err(e) => Err(Failure::kube("removing a stale catalog object", &e)),
     }
-    template.metadata.owner_references = Some(vec![owner.clone()]);
-    Api::<CatalogTemplate>::all(ctx.client.clone())
-        .patch(
-            &name,
-            &PatchParams::apply(SOURCE_FIELD_MANAGER).force(),
-            &Patch::Apply(&template),
-        )
-        .await
-        .map(|_| ())
-        .map_err(|e| describe(Failure::kube("writing CatalogTemplate", &e)))
+}
+
+struct ChartPublisher<'a> {
+    templates: Api<CatalogTemplate>,
+    details: Api<CatalogChartDetail>,
+    repository: &'a Repository<'a>,
+    source: &'a str,
+    owner: &'a OwnerReference,
+}
+
+impl ChartPublisher<'_> {
+    async fn publish(
+        &self,
+        version: &SelectedVersion<'_>,
+        current: Option<&CatalogTemplate>,
+        current_detail: Option<&CatalogChartDetail>,
+    ) -> Result<(), ChartProblem> {
+        let chart = version.chart;
+        self.publish_version(version, current, current_detail)
+            .await
+            .map_err(|failure| ChartProblem {
+                chart: chart.chart.clone(),
+                version: Some(chart.version.clone()),
+                position: None,
+                detail: failure.message,
+            })
+    }
+
+    async fn publish_version(
+        &self,
+        chosen: &SelectedVersion<'_>,
+        current: Option<&CatalogTemplate>,
+        current_detail: Option<&CatalogChartDetail>,
+    ) -> Result<(), Failure> {
+        let chart = chosen.chart;
+        let same_template = current.filter(|template| template.spec.digest == chart.digest);
+        let same_detail = current_detail.filter(|detail| detail.spec.digest == chart.digest);
+        let content = if same_template.is_none() || chosen.latest && same_detail.is_none() {
+            let archive = self.repository.archive(chart).await?;
+            Some(blocking(move || read_chart_content(&archive)).await?)
+        } else {
+            None
+        };
+        let schema = match &content {
+            Some(content) => content.schema.clone(),
+            None => same_template.and_then(|template| template.spec.values_schema.clone()),
+        };
+        let entry = &chart.entry;
+        let text = |value: Option<&String>, max: usize| {
+            value.filter(|v| !v.is_empty()).map(|v| truncate(v, max))
+        };
+        let detail_name = chart_detail_name(self.source, &chart.chart);
+        let metadata = &chart.metadata;
+        let mut template = CatalogTemplate::new(
+            &chosen.name,
+            CatalogTemplateSpec {
+                source_name: self.source.to_string(),
+                chart: chart.chart.clone(),
+                version: chart.version.clone(),
+                digest: chart.digest.clone(),
+                display_name: chart.chart.clone(),
+                category: text(
+                    entry.annotations.as_ref().and_then(|a| a.get("category")),
+                    128,
+                ),
+                description: text(entry.description.as_ref(), 1024),
+                icon: entry
+                    .icon
+                    .clone()
+                    .filter(|i| i.len() <= 2048 && i.starts_with("https://")),
+                values_schema: schema,
+                app_version: metadata.app_version.clone(),
+                created: metadata.created.clone(),
+                kube_version: metadata.kube_version.clone(),
+                home: metadata.home.clone(),
+                sources: metadata.sources.clone(),
+                maintainers: metadata.maintainers.clone(),
+                detail_ref: Some(detail_name.clone()),
+            },
+        );
+        let params = PatchParams::apply(SOURCE_FIELD_MANAGER).force();
+        if !current.is_some_and(|t| t.spec == template.spec && self.owns(t.owner_references())) {
+            template.metadata.owner_references = Some(vec![self.owner.clone()]);
+            self.templates
+                .patch(&chosen.name, &params, &Patch::Apply(&template))
+                .await
+                .map_err(|e| write_failure("writing CatalogTemplate", &e))?;
+        }
+        if chosen.latest {
+            let (readme, readme_truncated, default_values, default_values_omitted) = match content {
+                Some(content) => (
+                    content.readme,
+                    content.readme_truncated.then_some(true),
+                    content.default_values,
+                    content.default_values_omitted.then_some(true),
+                ),
+                None => {
+                    let spec = &same_detail.expect("a verified latest detail").spec;
+                    (
+                        spec.readme.clone(),
+                        spec.readme_truncated,
+                        spec.default_values.clone(),
+                        spec.default_values_omitted,
+                    )
+                }
+            };
+            let spec = CatalogChartDetailSpec {
+                source_name: self.source.to_string(),
+                chart: chart.chart.clone(),
+                version: chart.version.clone(),
+                digest: chart.digest.clone(),
+                readme,
+                readme_truncated,
+                default_values,
+                default_values_omitted,
+            };
+            if !current_detail
+                .is_some_and(|detail| detail.spec == spec && self.owns(detail.owner_references()))
+            {
+                let mut detail = CatalogChartDetail::new(&detail_name, spec);
+                detail.metadata.owner_references = Some(vec![self.owner.clone()]);
+                self.details
+                    .patch(&detail_name, &params, &Patch::Apply(&detail))
+                    .await
+                    .map_err(|e| write_failure("writing CatalogChartDetail", &e))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn owns(&self, refs: &[OwnerReference]) -> bool {
+        refs.iter().any(|owner| owner.uid == self.owner.uid)
+    }
+}
+
+fn write_failure(action: &str, err: &kube::Error) -> Failure {
+    // API errors may echo rejected repository metadata or document content.
+    let detail = api_code(err).map_or("request failed".to_string(), |code| format!("HTTP {code}"));
+    Failure::new("KubernetesError", format!("{action}: {detail}"))
+}
+
+fn chart_detail_name(source: &str, chart: &str) -> String {
+    let mut hasher = Sha256::new();
+    for part in [source, chart] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    let slug: String = chart
+        .chars()
+        .take(46)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let slug = slug.trim_matches('-');
+    let slug = if slug.is_empty() { "chart" } else { slug };
+    format!("{slug}-{}", &hex::encode(hasher.finalize())[..16])
 }
 
 /// Stable, readable object name. The hash covers the digest, so a template is an immutable pin.
@@ -2031,7 +2521,7 @@ mod tests {
     }
 
     const CATALOG: &str = "/apis/catalog.akuma.io/v1alpha1";
-    const COLLECTIONS: [&str; 8] = [
+    const COLLECTIONS: [&str; 9] = [
         "namespaces",
         "secrets",
         "configmaps",
@@ -2039,6 +2529,7 @@ mod tests {
         "customresourcedefinitions",
         "catalogsources",
         "catalogtemplates",
+        "catalogchartdetails",
         "catalogreleases",
     ];
 
@@ -2309,6 +2800,7 @@ mod tests {
     enum Reply {
         Bytes(Vec<u8>),
         Redirect(String),
+        Delayed(Vec<u8>, Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>),
     }
 
     /// Path and `Authorization` header.
@@ -2336,6 +2828,11 @@ mod tests {
                     let reply = site.files.lock().unwrap().get(&path).cloned();
                     match reply {
                         Some(Reply::Bytes(bytes)) => bytes.into_response(),
+                        Some(Reply::Delayed(bytes, started, resume)) => {
+                            started.notify_one();
+                            resume.notified().await;
+                            bytes.into_response()
+                        }
                         Some(Reply::Redirect(to)) => {
                             (StatusCode::FOUND, [("location", to)]).into_response()
                         }
@@ -2395,6 +2892,14 @@ mod tests {
     }
 
     fn chart(name: &'static str, version: &'static str, files: &[(&str, &str)]) -> Chart {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, content)| (*path, content.as_bytes()))
+            .collect();
+        chart_bytes(name, version, &files)
+    }
+
+    fn chart_bytes(name: &'static str, version: &'static str, files: &[(&str, &[u8])]) -> Chart {
         let workspace = Workspace::new().unwrap();
         let root = workspace.0.join(name);
         std::fs::create_dir_all(root.join("templates")).unwrap();
@@ -2402,7 +2907,9 @@ mod tests {
         let metadata = format!("apiVersion: v2\nname: {name}\nversion: {version}\n");
         std::fs::write(root.join("Chart.yaml"), metadata).unwrap();
         for (path, content) in files {
-            std::fs::write(root.join(path), content).unwrap();
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
         }
         let output = std::process::Command::new(helm())
             .args(["package", name])
@@ -2534,11 +3041,28 @@ metadata:
         f.cluster.take_calls();
         f.sync().await;
         assert_eq!(f.site.requests().len(), 1, "only index.yaml");
-        assert!(!f
-            .cluster
-            .take_calls()
+        let calls = f.cluster.take_calls();
+        assert!(!calls.iter().any(|c| {
+            c.method != Method::GET
+                && (c.path.contains("/catalogtemplates/")
+                    || c.path.contains("/catalogchartdetails/"))
+        }));
+        let status_writes: Vec<_> = calls
             .iter()
-            .any(|c| { c.method != Method::GET && c.path.contains("/catalogtemplates/") }));
+            .filter(|call| call.path == format!("{SOURCE}/status"))
+            .collect();
+        assert_eq!(status_writes.len(), 2);
+        let initial = &status_writes[0].body["status"];
+        assert_eq!(initial["lastSyncTime"], status["lastSyncTime"]);
+        assert_eq!(initial["templateCount"], 2);
+        assert_condition(initial, SYNCING, "True", "Synchronizing");
+        assert_condition(initial, READY, "True", "Synced");
+        assert_condition(
+            &status_writes[1].body["status"],
+            SYNCING,
+            "False",
+            "SyncFinished",
+        );
     }
 
     #[tokio::test]
@@ -2673,7 +3197,7 @@ metadata:
             .collect();
         let files = [("README.md", text.as_str()), ("values.schema.json", SCHEMA)];
         let archive = chart("big", "1.0.0", &files).archive;
-        assert!(read_values_schema(&archive).unwrap().is_some());
+        assert!(read_chart_content(&archive).unwrap().schema.is_some());
         let unpacked = gunzip(&archive, MAX_UNPACKED_BYTES).unwrap();
         let needle = text.as_bytes();
         assert!(unpacked
@@ -2692,8 +3216,410 @@ metadata:
         for position in (10..archive.len()).step_by(997) {
             let mut broken = archive.clone();
             broken[position] ^= 0x55;
-            let _ = read_values_schema(&broken);
+            let _ = read_chart_content(&broken);
         }
+    }
+
+    fn assert_condition(status: &Value, kind: &str, value: &str, reason: &str) {
+        let condition = status["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|condition| condition["type"] == kind)
+            .unwrap();
+        assert_eq!(condition["status"], value);
+        assert_eq!(condition["reason"], reason);
+    }
+
+    fn detail_path(chart: &str) -> String {
+        format!(
+            "{CATALOG}/catalogchartdetails/{}",
+            chart_detail_name("demo", chart)
+        )
+    }
+
+    #[test]
+    fn catalog_source_orders_versions_and_keeps_reference_names_stable() {
+        let versions = [
+            "1.0.9",
+            "not-a-version",
+            "v1.0.11",
+            "1.0.11-rc.10",
+            "1.0.11-rc.2",
+            "1.0.10",
+            "2.0",
+            "123456789012345678901234567890.0",
+        ];
+        let expected = [
+            versions[1],
+            versions[0],
+            versions[5],
+            versions[4],
+            versions[3],
+            versions[2],
+            versions[6],
+            versions[7],
+        ];
+        let mut reversed = versions;
+        reversed.reverse();
+        for mut input in [versions, reversed] {
+            input.sort_by(|a, b| version_order(a, b));
+            assert_eq!(input, expected);
+        }
+        assert_eq!(
+            version_order("v1.2+first", "1.2.0+second"),
+            VersionOrder::Equal
+        );
+        assert_eq!(version_order("01.02.03", "1.2.3"), VersionOrder::Equal);
+        assert_eq!(version_order("1.0.0-1", "1.0.0-alpha"), VersionOrder::Less);
+        assert_eq!(
+            version_order("1.0.0-alpha", "1.0.0-alpha.1"),
+            VersionOrder::Less
+        );
+        let base: Uri = "https://example.test/index.yaml".parse().unwrap();
+        let text = format!(
+            "entries: {{web: [{{name: web, version: 1.0.0, urls: [web.tgz], digest: {}}}]}}",
+            "a".repeat(64)
+        );
+        let index = parse_index(text.as_bytes(), &base).unwrap();
+        assert_eq!(
+            template_name("demo", &index.charts[0]),
+            "web-1-0-0-adf5433082ad76b8"
+        );
+        assert_ne!(chart_detail_name("a-b", "c"), chart_detail_name("a", "b-c"));
+        let long = chart_detail_name("demo", &"X-_".repeat(50));
+        assert!(
+            long.len() <= 63
+                && long
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        );
+        assert!(long.as_bytes()[0].is_ascii_alphanumeric());
+    }
+
+    #[test]
+    fn catalog_source_reads_optional_metadata_leniently() {
+        let base: Uri = "https://example.test/index.yaml".parse().unwrap();
+        let text = format!(
+            r#"
+entries:
+  web:
+  - name: web
+    version: 1.2.3
+    digest: {}
+    urls: [web.tgz]
+    appVersion: 1.2
+    created: '2026-12-31T00:00:00Z'
+    kubeVersion: [malformed]
+    home: 'javascript:ignored'
+    sources: ['https://example.test/src', false, 'ftp://example.test', 'http://example.test/other']
+    maintainers:
+    - name: Maintainer
+      email: [malformed]
+      url: 'https://example.test/profile'
+    - email: no-name@example.test
+"#,
+            "a".repeat(64)
+        );
+        let result = parse_index(text.as_bytes(), &base).unwrap();
+        assert!(result.problems.is_empty());
+        let metadata = &result.charts[0].metadata;
+        assert_eq!(metadata.app_version.as_deref(), Some("1.2"));
+        assert_eq!(metadata.created.as_deref(), Some("2026-12-31T00:00:00Z"));
+        assert_eq!(metadata.kube_version, None);
+        assert_eq!(metadata.home, None);
+        assert_eq!(
+            metadata.sources,
+            ["https://example.test/src", "http://example.test/other"]
+        );
+        assert_eq!(
+            metadata.maintainers,
+            [Maintainer {
+                name: "Maintainer".into(),
+                email: None,
+                url: Some("https://example.test/profile".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn catalog_source_extracts_bounded_utf8_details() {
+        let entries = "é界".repeat(40_960);
+        assert_eq!(entries.len(), 200 << 10);
+        let oversized_values = format!(
+            "# {}
+color: blue
+",
+            "x".repeat(MAX_VALUES_BYTES)
+        );
+        let archive = chart(
+            "web",
+            "1.0.0",
+            &[
+                (
+                    "charts/child/Chart.yaml",
+                    "apiVersion: v2
+name: child
+version: 1.0.0
+",
+                ),
+                ("charts/child/README.md", "subchart"),
+                ("ReadMe.MD", &entries),
+                ("values.yaml", &oversized_values),
+                ("values.schema.json", SCHEMA),
+            ],
+        );
+        let details = read_chart_content(&archive.archive).unwrap();
+        let readme = details.readme.unwrap();
+        assert!(details.readme_truncated && readme.len() <= MAX_README_BYTES);
+        assert!(entries.starts_with(&readme));
+        assert!(readme.len() >= MAX_README_BYTES - 3);
+        assert!(details.default_values.is_none() && details.default_values_omitted);
+        assert!(details.schema.is_some());
+
+        let exact = "a".repeat(MAX_README_BYTES);
+        let values = "# retained comment
+color: blue
+";
+        let archive = chart(
+            "web",
+            "1.0.0",
+            &[("README.md", &exact), ("values.yaml", values)],
+        );
+        let details = read_chart_content(&archive.archive).unwrap();
+        assert_eq!(details.readme.as_deref(), Some(exact.as_str()));
+        assert!(!details.readme_truncated);
+        assert_eq!(details.default_values.as_deref(), Some(values));
+
+        let archive = chart_bytes("web", "1.0.0", &[("README.md", b"hello\xff")]);
+        assert_eq!(
+            read_chart_content(&archive.archive)
+                .unwrap()
+                .readme
+                .as_deref(),
+            Some("hello�")
+        );
+        let archive = chart("web", "1.0.0", &[("docs/README.md", "not the root")]);
+        assert!(read_chart_content(&archive.archive)
+            .unwrap()
+            .readme
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn catalog_source_keeps_last_good_details_and_prunes_only_healthy_charts() {
+        let readme = "界".repeat(68_267);
+        let web = chart(
+            "web",
+            "1.0.0",
+            &[
+                ("README.md", &readme),
+                (
+                    "values.yaml",
+                    "# original
+color: blue
+",
+                ),
+            ],
+        );
+        let other = chart("other", "1.0.0", &[("README.md", "old")]);
+        let f = Fixture::new(&[web, other]).await;
+        assert_eq!(f.sync().await.reason, "Synced");
+        let web_path = detail_path("web");
+        let other_path = detail_path("other");
+        let before_web = f.cluster.get(&web_path).unwrap();
+        let before_other = f.cluster.get(&other_path).unwrap();
+        assert!(before_web["spec"]["readme"].as_str().unwrap().len() <= MAX_README_BYTES);
+        assert_eq!(before_web["spec"]["readmeTruncated"], true);
+        assert_eq!(
+            before_web["spec"]["defaultValues"],
+            "# original
+color: blue
+"
+        );
+        let template = f
+            .cluster
+            .templates()
+            .into_iter()
+            .find(|t| t.spec.chart == "web")
+            .unwrap();
+        assert_eq!(
+            template.spec.detail_ref.as_deref(),
+            Some(chart_detail_name("demo", "web").as_str())
+        );
+        let template_spec = serde_json::to_value(template.spec).unwrap();
+        for key in ["readme", "readmeTruncated", "defaultValues"] {
+            assert!(template_spec.get(key).is_none());
+        }
+        let names = f.cluster.names("/catalogtemplates/");
+        let last_sync = f.cluster.get(SOURCE).unwrap()["status"]["lastSyncTime"].clone();
+        f.site.files.lock().unwrap().remove("/repo/index.yaml");
+        for (reason, message) in [("DownloadFailed", "404"), ("InvalidIndex", "index.yaml")] {
+            let condition = f.sync().await;
+            assert_eq!(condition.reason, reason);
+            assert!(condition.message.unwrap().contains(message));
+            assert_eq!(f.cluster.names("/catalogtemplates/"), names);
+            assert_eq!(f.cluster.get(&web_path), Some(before_web.clone()));
+            assert_eq!(f.cluster.get(&other_path), Some(before_other.clone()));
+            assert_eq!(
+                f.cluster.get(SOURCE).unwrap()["status"]["lastSyncTime"],
+                last_sync
+            );
+            f.site
+                .serve("/repo/index.yaml", b"entries: [invalid".to_vec());
+        }
+
+        let new_other = chart("other", "2.0.0", &[("README.md", "new")]);
+        let digest = hex::encode(Sha256::digest(&new_other.archive));
+        f.site.serve("/repo/other.tgz", new_other.archive);
+        f.site.serve(
+            "/repo/index.yaml",
+            format!(
+                r#"
+entries:
+  web: [{{name: web, version: 2.0.0, urls: ['http://user:password@example.test/web?token=secret']}}]
+  malformed: true
+  other: [{{name: other, version: 2.0.0, urls: [other.tgz], digest: {digest}}}]
+"#
+            )
+            .into_bytes(),
+        );
+        let condition = f.sync().await;
+        assert_eq!(
+            (condition.reason.as_str(), condition.status.as_str()),
+            ("SyncIncomplete", "False")
+        );
+        let message = condition.message.unwrap();
+        assert!(message.contains("web 2.0.0[0]") && message.contains("malformed"));
+        assert!(!message.contains("password") && !message.contains("token=secret"));
+        let status = &f.cluster.get(SOURCE).unwrap()["status"];
+        assert_eq!(status["templateCount"], 2);
+        assert!(status["lastSyncTime"].is_string());
+        assert_eq!(f.cluster.get(&web_path), Some(before_web));
+        assert_eq!(f.cluster.get(&other_path).unwrap()["spec"]["readme"], "new");
+        let versions: Vec<_> = f
+            .cluster
+            .templates()
+            .into_iter()
+            .map(|t| (t.spec.chart, t.spec.version))
+            .collect();
+        assert_eq!(
+            versions,
+            [
+                ("other".into(), "2.0.0".into()),
+                ("web".into(), "1.0.0".into())
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn catalog_source_selects_latest_ten_from_6000_and_renders_referenced_version() {
+        use std::fmt::Write as _;
+        let charts = web_charts();
+        let f = Fixture::new(&charts[..1]).await;
+        f.cluster.namespace("team-a");
+        assert_eq!(f.sync().await.reason, "Synced");
+        let release = f.cluster.release(
+            "team-a",
+            &f.cluster.template("web", "1.0.0"),
+            json!({"color": "blue"}),
+        );
+        let digest = hex::encode(Sha256::digest(&charts[0].archive));
+        f.site.serve("/repo/shared.tgz", charts[0].archive.clone());
+        let mut index = String::from(
+            "entries:
+  web:
+",
+        );
+        for n in (0..6000).map(|n| (n * 7) % 6000) {
+            writeln!(
+                &mut index,
+                "  - {{name: web, version: 1.0.{n}, digest: {digest}, urls: [shared.tgz]}}"
+            )
+            .unwrap();
+        }
+        index.push_str(
+            "  - {name: web, version: 1.0.7, urls: [bad.tgz]}
+",
+        );
+        f.site.serve("/repo/index.yaml", index.into_bytes());
+
+        assert_eq!(f.sync().await.reason, "Synced");
+        let expected: BTreeSet<_> = (5990..6000).map(|n| format!("1.0.{n}")).collect();
+        let versions = || {
+            f.cluster
+                .templates()
+                .into_iter()
+                .map(|t| t.spec.version)
+                .collect::<BTreeSet<_>>()
+        };
+        let mut retained = expected.clone();
+        retained.insert("1.0.0".to_string());
+        assert_eq!(versions(), retained);
+        assert_eq!(
+            f.cluster.get(SOURCE).unwrap()["status"]["templateCount"],
+            11
+        );
+        assert_eq!(
+            f.cluster.get(&detail_path("web")).unwrap()["spec"]["version"],
+            "1.0.5999"
+        );
+        let release_object: CatalogRelease =
+            serde_json::from_value(f.cluster.get(&release).unwrap()).unwrap();
+        assert!(render_release(&f.ctx, "team-a", &release_object)
+            .await
+            .unwrap()
+            .contains("color: blue"));
+        f.cluster.objects.lock().unwrap().remove(&release);
+        assert_eq!(f.sync().await.reason, "Synced");
+        assert_eq!(versions(), expected);
+    }
+
+    #[tokio::test]
+    async fn catalog_source_backfills_details_and_rechecks_releases_before_pruning() {
+        let charts = web_charts();
+        let f = Fixture::new(&charts).await;
+        assert_eq!(f.sync().await.reason, "Synced");
+        let path = detail_path("web");
+        f.cluster.objects.lock().unwrap().remove(&path);
+        f.site.requests();
+        assert_eq!(f.sync().await.reason, "Synced");
+        let requests = f.site.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].0.ends_with("web-2.0.0.tgz"));
+        assert!(f.cluster.get(&path).is_some());
+        let stale = f.cluster.template("web", "1.0.0");
+
+        let new = chart("other", "1.0.0", &[("README.md", "Other")]);
+        f.site.publish(std::slice::from_ref(&new));
+        let (started, resume) = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        f.site.files.lock().unwrap().insert(
+            "/repo/charts/other-1.0.0.tgz".into(),
+            Reply::Delayed(new.archive, started.clone(), resume.clone()),
+        );
+        let late_release = async {
+            tokio::time::timeout(Duration::from_secs(5), started.notified())
+                .await
+                .unwrap();
+            let status = &f.cluster.get(SOURCE).unwrap()["status"];
+            assert_condition(status, SYNCING, "True", "Synchronizing");
+            assert_condition(status, READY, "True", "Synced");
+            let release = f.cluster.release("team-b", &stale, json!({}));
+            resume.notify_one();
+            release
+        };
+        let (condition, release) = tokio::join!(f.sync(), late_release);
+        assert_eq!(condition.reason, "Synced");
+        assert_eq!(f.cluster.template("web", "1.0.0"), stale);
+        assert!(f.cluster.get(&path).is_some());
+
+        f.cluster.objects.lock().unwrap().remove(&release);
+        assert_eq!(f.sync().await.reason, "Synced");
+        assert!(f.cluster.get(&path).is_none());
+        assert_eq!(f.cluster.templates().len(), 1);
     }
 
     // --- AC2 / AC3: CatalogRelease ---

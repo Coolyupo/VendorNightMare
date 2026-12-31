@@ -59,6 +59,7 @@ pub struct CatalogSourceStatus {
 /// `CatalogTemplate` CRD (`catalog.akuma.io/v1alpha1`, Cluster-scoped, 4b).
 ///
 /// Read directly via Kubernetes RBAC (`system:authenticated` read-only ClusterRole).
+/// README and default values belong in the separately fetched CatalogChartDetail.
 #[derive(CustomResource, Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[kube(
     group = "catalog.akuma.io",
@@ -84,9 +85,64 @@ pub struct CatalogTemplateSpec {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<String>,
+    /// Publication time in RFC 3339 format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kube_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub maintainers: Vec<Maintainer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_ref: Option<String>,
     /// Optional `values.schema.json` extracted from the chart for dynamic Console form rendering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values_schema: Option<Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Maintainer {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// On-demand content from the latest successfully synchronized version of one chart.
+#[derive(CustomResource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[kube(
+    group = "catalog.akuma.io",
+    version = "v1alpha1",
+    kind = "CatalogChartDetail",
+    plural = "catalogchartdetails",
+    printcolumn = r#"{"name":"Source","type":"string","jsonPath":".spec.sourceName"}"#,
+    printcolumn = r#"{"name":"Chart","type":"string","jsonPath":".spec.chart"}"#,
+    printcolumn = r#"{"name":"Version","type":"string","jsonPath":".spec.version"}"#,
+    printcolumn = r#"{"name":"Age","type":"date","jsonPath":".metadata.creationTimestamp"}"#
+)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogChartDetailSpec {
+    pub source_name: String,
+    pub chart: String,
+    pub version: String,
+    pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 131072))]
+    pub readme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readme_truncated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 524288))]
+    pub default_values: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_values_omitted: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -182,6 +238,16 @@ pub fn catalog_template_crd() -> CustomResourceDefinition {
         vec![cel_rule(
             "size(self.spec.chart) > 0 && size(self.spec.version) > 0 && size(self.spec.digest) > 0",
             "CatalogTemplate spec.{chart,version,digest} must all be non-empty",
+        )],
+    )
+}
+
+pub fn catalog_chart_detail_crd() -> CustomResourceDefinition {
+    attach_root_cel_rules(
+        CatalogChartDetail::crd(),
+        vec![cel_rule(
+            "size(self.spec.chart) > 0 && size(self.spec.version) > 0 && size(self.spec.digest) > 0",
+            "CatalogChartDetail spec.{chart,version,digest} must all be non-empty",
         )],
     )
 }

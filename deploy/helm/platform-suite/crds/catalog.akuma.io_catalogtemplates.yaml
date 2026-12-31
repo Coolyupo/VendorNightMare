@@ -34,13 +34,24 @@ spec:
               `CatalogTemplate` CRD (`catalog.akuma.io/v1alpha1`, Cluster-scoped, 4b).
 
               Read directly via Kubernetes RBAC (`system:authenticated` read-only ClusterRole).
+              README and default values belong in the separately fetched CatalogChartDetail.
             properties:
+              appVersion:
+                nullable: true
+                type: string
               category:
                 nullable: true
                 type: string
               chart:
                 type: string
+              created:
+                description: Publication time in RFC 3339 format.
+                nullable: true
+                type: string
               description:
+                nullable: true
+                type: string
+              detailRef:
                 nullable: true
                 type: string
               digest:
@@ -48,11 +59,36 @@ spec:
                 type: string
               displayName:
                 type: string
+              home:
+                nullable: true
+                type: string
               icon:
                 nullable: true
                 type: string
+              kubeVersion:
+                nullable: true
+                type: string
+              maintainers:
+                items:
+                  properties:
+                    email:
+                      nullable: true
+                      type: string
+                    name:
+                      type: string
+                    url:
+                      nullable: true
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
               sourceName:
                 type: string
+              sources:
+                items:
+                  type: string
+                type: array
               valuesSchema:
                 description: Optional `values.schema.json` extracted from the chart for dynamic Console form rendering.
                 nullable: true

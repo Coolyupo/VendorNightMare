@@ -12,9 +12,10 @@ use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomRe
 
 pub use aggregated::{Me, PasswordChange, PasswordChangeSpec, Project, ProjectSpec, ProjectStatus};
 pub use catalog::{
-    CatalogRelease, CatalogReleaseSpec, CatalogReleaseStatus, CatalogSource, CatalogSourceSpec,
-    CatalogSourceStatus, CatalogSourceType, CatalogTemplate, CatalogTemplateSpec,
-    DeployedResourceRef, ReleasePhase, TemplateRef,
+    CatalogChartDetail, CatalogChartDetailSpec, CatalogRelease, CatalogReleaseSpec,
+    CatalogReleaseStatus, CatalogSource, CatalogSourceSpec, CatalogSourceStatus, CatalogSourceType,
+    CatalogTemplate, CatalogTemplateSpec, DeployedResourceRef, Maintainer, ReleasePhase,
+    TemplateRef,
 };
 pub use common::{
     Condition, PodSecurityLevel, SecretReference, Subject, SubjectKind, CREDENTIALS_NAMESPACE,
@@ -26,7 +27,7 @@ pub use iam::{
 };
 pub use tenancy::{Tenant, TenantSpec, TenantStatus};
 
-/// Returns all 8 Phase 0 MVP CRDs with their Kubernetes CEL validation rules attached,
+/// Returns all platform CRDs with their Kubernetes CEL validation rules attached,
 /// paired with deterministic output filenames.
 pub fn all_crds() -> Vec<(&'static str, CustomResourceDefinition)> {
     vec![
@@ -45,6 +46,10 @@ pub fn all_crds() -> Vec<(&'static str, CustomResourceDefinition)> {
         (
             "catalog.akuma.io_catalogtemplates.yaml",
             catalog::catalog_template_crd(),
+        ),
+        (
+            "catalog.akuma.io_catalogchartdetails.yaml",
+            catalog::catalog_chart_detail_crd(),
         ),
         (
             "catalog.akuma.io_catalogreleases.yaml",
@@ -68,9 +73,9 @@ mod tests {
     }
 
     #[test]
-    fn generates_all_eight_akuma_crds() {
+    fn generates_all_nine_akuma_crds() {
         let crds = all_crds();
-        assert_eq!(crds.len(), 8);
+        assert_eq!(crds.len(), 9);
         for (filename, crd) in &crds {
             assert!(filename.ends_with(".yaml"));
             assert!(
@@ -197,6 +202,51 @@ mod tests {
                 panic!("Tenant.spec.{field}.items must be a schema");
             }
         }
+    }
+
+    #[test]
+    fn catalog_metadata_is_optional_and_content_is_separate() {
+        let template = catalog::catalog_template_crd();
+        let spec = &root_schema(&template).properties.as_ref().unwrap()["spec"];
+        let props = spec.properties.as_ref().unwrap();
+        for key in [
+            "appVersion",
+            "created",
+            "kubeVersion",
+            "home",
+            "sources",
+            "maintainers",
+            "detailRef",
+        ] {
+            assert!(props.contains_key(key));
+            assert!(!spec
+                .required
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|name| name == key));
+        }
+        let detail = catalog::catalog_chart_detail_crd();
+        assert_eq!(detail.spec.scope, "Cluster");
+        let detail_props = root_schema(&detail).properties.as_ref().unwrap()["spec"]
+            .properties
+            .as_ref()
+            .unwrap();
+        for key in [
+            "readme",
+            "readmeTruncated",
+            "defaultValues",
+            "defaultValuesOmitted",
+        ] {
+            assert!(!props.contains_key(key));
+            assert!(detail_props.contains_key(key));
+        }
+        let legacy = serde_json::json!({
+            "sourceName": "repo", "chart": "web", "version": "1.0.0", "digest": "abc",
+            "displayName": "Web", "valuesSchema": {"type":"object"}
+        });
+        let parsed: CatalogTemplateSpec = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), legacy);
     }
 
     #[test]

@@ -14,6 +14,7 @@ CRD_NAMES=(
   crd/userpreferences.console.akuma.io
   crd/catalogsources.catalog.akuma.io
   crd/catalogtemplates.catalog.akuma.io
+  crd/catalogchartdetails.catalog.akuma.io
   crd/catalogreleases.catalog.akuma.io
 )
 
@@ -56,8 +57,8 @@ case "${cmd}" in
   *)
     cat <<EOF
 Usage: $0 <command>
-  crdgen                            Regenerate all 8 *.akuma.io CRD YAMLs (deploy/crds & Helm chart)
-  apply-crds                        Apply all 8 CRDs and wait for Established=True (kind or kubeadm)
+  crdgen                            Regenerate all 9 *.akuma.io CRD YAMLs (deploy/crds & Helm chart)
+  apply-crds                        Apply all 9 CRDs and wait for Established=True (kind or kubeadm)
   kind-up                           Create a local K8s 1.37 kind cluster (deploy/dev/kind-config.yaml)
   load-images [cluster]             Load dev Docker images into a kind cluster (default: akuma-dev)
   seed-alice                        Apply the Team A / alice development fixture

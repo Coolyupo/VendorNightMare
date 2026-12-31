@@ -14,9 +14,12 @@ Adding a repository
       sourceType: helm-repo
       syncIntervalSeconds: 300
 
-  Every index entry needs a SHA-256 digest. Entries that fail verification are listed in
-  status.conditions; other versions stay available and nothing is removed until a sync succeeds.
-  Limits: 5000 chart versions, 32 MiB index, 20 MiB per archive. HTTP proxies are not supported.
+  Every index entry needs a SHA-256 digest. The controller publishes the latest 10 versions of
+  each chart and keeps versions referenced by releases. It keeps prior results for a chart with
+  sync errors, reports those errors in status.conditions, and continues syncing other charts.
+  Limits: 5000 selected chart versions, 32 MiB index, 20 MiB per archive. HTTP proxies are not supported.
+  README and default values live in CatalogChartDetail. Helm upgrade does not update crds/;
+  apply the updated deploy/crds/ before upgrading an existing installation.
 
 Private repositories
   1. In namespace akuma-credentials create a Secret with `username` and `password` (basic auth), or

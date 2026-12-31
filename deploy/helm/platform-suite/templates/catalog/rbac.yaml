@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/part-of: akuma-platform-suite
 rules:
   - apiGroups: ["catalog.akuma.io"]
-    resources: ["catalogtemplates"]
+    resources: ["catalogtemplates", "catalogchartdetails"]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -54,7 +54,7 @@ rules:
     resources: ["catalogsources"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["catalog.akuma.io"]
-    resources: ["catalogtemplates"]
+    resources: ["catalogtemplates", "catalogchartdetails"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
   - apiGroups: ["catalog.akuma.io"]
     resources: ["catalogreleases"]
