@@ -38,7 +38,7 @@ function Input({
     'aria-describedby': id + '-help'
   };
   const options = f.options || (f.type === 'boolean' ? [true, false] : undefined);
-  return <div><label htmlFor={id}>{f.label}{f.required && ' *'}</label><br />{options ? <select {...common} value={options.indexOf(value)} onChange={e => change(options[Number(e.target.value)])}><option value={-1}>{hint || 'Not set'}</option>{options.map((o, i) => <option key={i} value={i}>{String(o)}</option>)}</select> : <input {...common} inputMode={f.type === 'string' ? undefined : 'decimal'} placeholder={hint} value={text} onChange={e => {
+  return <div className="dialog-field"><label htmlFor={id}>{f.label}{f.required && ' *'}</label>{options ? <select {...common} value={options.indexOf(value)} onChange={e => change(options[Number(e.target.value)])}><option value={-1}>{hint || 'Not set'}</option>{options.map((o, i) => <option key={i} value={i}>{String(o)}</option>)}</select> : <input {...common} inputMode={f.type === 'string' ? undefined : 'decimal'} placeholder={hint} value={text} onChange={e => {
       const raw = e.target.value;
       setText(raw);
       if (f.type === 'string') change(raw === '' && !f.required ? undefined : raw);

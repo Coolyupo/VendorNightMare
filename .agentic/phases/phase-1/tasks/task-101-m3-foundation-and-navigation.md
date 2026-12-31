@@ -1,7 +1,7 @@
 # Task task-101: M3 設計基礎與導覽
 
 - **Phase**: `phase-1`
-- **Status**: `OPEN`
+- **Status**: `CLOSED`
 - **Spec Reference**: [spec.md](../spec.md)
 - **Blueprint Reference**: [phase-1-blueprint.md](../phase-1-blueprint.md)
 - **Base Git Commit**: `e424185efe46e63d90f7ad3d6369537685ba1791`

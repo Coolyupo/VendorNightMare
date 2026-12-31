@@ -28,14 +28,16 @@ await scenario('browser', async () => {
   });
   await check('alice can choose only team-a', async () => equal(await projects(alice), ['team-a'], 'projects'));
   await check('admin has the administration links and opens Users', async () => {
-    for (const name of ADMIN_PAGES) await admin.link(name).waitFor();
-    await admin.link('Users').click();
+    await admin.account.click();
+    for (const name of ADMIN_PAGES) await admin.menuitem(name).waitFor();
+    await admin.menuitem('Users').click();
     await admin.page.getByRole('row').filter({ hasText: 'alice' }).first().waitFor();
     equal(await admin.page.getByText('Access denied').count(), 0, '"Access denied" messages');
   });
   await check('alice has no administration links', async () => {
     await alice.link('Workloads').waitFor();
-    for (const name of ADMIN_PAGES) equal(await alice.link(name).count(), 0, `${name} links`);
+    await alice.account.click();
+    for (const name of ADMIN_PAGES) equal(await alice.menuitem(name).count(), 0, `${name} menu items`);
   });
   for (const name of ADMIN_PAGES) {
     const path = `/admin/${name.toLowerCase()}`;
@@ -51,7 +53,8 @@ await scenario('browser', async () => {
   });
   await check('signing out ends only that session', async () => {
     const status = ({ page }) => page.evaluate(async () => (await fetch('/auth/session')).status);
-    await alice.button('Sign out').click();
+    await alice.account.click();
+    await alice.menuitem('Sign out').click();
     await alice.button('Sign in').waitFor();
     await until("alice's session to end", async () => await status(alice) === 401, 10);
     equal(await status(admin), 200, "admin's session");

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Resources } from './Resources';
 import { cache, identify } from '../api/client';
@@ -104,4 +104,21 @@ it('retries only the password step after the User was created', async () => {
   await waitFor(() => expect(screen.getAllByText(/Password write failed/).length).toBeGreaterThan(0));
   fireEvent.click(screen.getByText('Save password'));
   await waitFor(() => expect(counts()).toEqual([1, 2]));
+});
+
+it('does not write a deletion until the exact resource name is entered', async () => {
+  setup(false);
+  const fetch = vi.mocked(globalThis.fetch);
+  fireEvent.click(await screen.findByText('Delete'));
+  const dialog = within(screen.getByRole('dialog'));
+  const input = dialog.getByLabelText('Resource name');
+  const confirm = dialog.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+  fireEvent.change(input, { target: { value: 'Bob' } });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(confirm);
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  fireEvent.change(input, { target: { value: 'bob' } });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

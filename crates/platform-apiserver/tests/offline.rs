@@ -252,6 +252,49 @@ async fn projects() {
     f.request("POST", PROJECTS, "team-a-admin", body, 409).await;
 }
 #[tokio::test]
+async fn profile_defaults_to_dark_only_for_new_preferences() {
+    let f = Fixture::new();
+    let path = "/apis/console.akuma.io/v1alpha1/userpreferences/alice";
+    let initial = f.state.lock().unwrap().objects.clone();
+    let fresh = f.request("GET", ME, "alice", Value::Null, 200).await;
+    assert_eq!(fresh["preference"]["theme"], "dark");
+    assert_eq!(f.state.lock().unwrap().objects, initial);
+
+    let created = f
+        .request(
+            "PUT",
+            ME,
+            "alice",
+            json!({"preference":{"defaultNamespace":"team-a"}}),
+            200,
+        )
+        .await;
+    assert_eq!(created["preference"]["theme"], "dark");
+    assert_eq!(created["preference"]["defaultNamespace"], "team-a");
+    assert_eq!(
+        f.state.lock().unwrap().objects[path]["spec"]["theme"],
+        "dark"
+    );
+
+    for (spec, expected) in [
+        (json!({"theme":"light"}), "light"),
+        (json!({"theme":"system"}), "system"),
+        (json!({}), "system"),
+    ] {
+        f.state.lock().unwrap().objects.insert(
+            path.into(),
+            json!({"metadata":{"name":"alice"},"spec":spec}),
+        );
+        let existing = f.request("GET", ME, "alice", Value::Null, 200).await;
+        assert_eq!(existing["preference"]["theme"], expected);
+    }
+    let replaced = f
+        .request("PUT", ME, "alice", json!({"preference":{}}), 200)
+        .await;
+    assert_eq!(replaced["preference"]["theme"], "system");
+}
+
+#[tokio::test]
 async fn profiles_and_credentials() {
     let f = Fixture::new();
     let initial = f.state.lock().unwrap().objects.clone();

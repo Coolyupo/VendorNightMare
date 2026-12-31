@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
@@ -26,42 +26,290 @@ const server = createServer(async (req, res) => {
     res.writeHead(404).end();
   }
 });
-await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
-let browser;
-try {
-  browser = await chromium.launch({
-    args: ['--no-sandbox'],
-    ...(process.env.CHROMIUM_PATH ? {
-      executablePath: process.env.CHROMIUM_PATH
-    } : {})
+const names = ['Overview', 'Workloads', 'Traffic', 'Catalog', 'Explorer'];
+const adminItems = ['Tenants', 'Users', 'Groups', 'Settings', 'Sign out'];
+const screenshots = resolve('node_modules/.cache/console-screenshots');
+const nativeDialogs = [];
+
+function byName(page, role, name) {
+  return page.getByRole(role, { name, exact: true });
+}
+const account = (page, name) => byName(page, 'button', 'Account: ' + name);
+const menuItem = (page, name) => byName(page, 'menuitem', name);
+const heading = (page, name) => page.getByRole('heading', { name, level: 1, exact: true });
+const themeIs = (page, theme) => page.locator('html[data-theme="' + theme + '"]').waitFor();
+const projectStatuses = (page, projects) => page.evaluate(projects =>
+  Promise.all(projects.map(project => fetch('/k8s/clusters/local/api/v1/namespaces/' + project + '/pods').then(response => response.status))),
+  projects
+);
+
+async function login(page, name) {
+  await page.getByLabel('Username', { exact: true }).fill(name);
+  await page.getByLabel('Password', { exact: true }).fill(name);
+  await byName(page, 'button', 'Sign in').click();
+  await account(page, name).waitFor();
+}
+
+async function signOut(page, name) {
+  await account(page, name).click();
+  await menuItem(page, 'Sign out').click();
+  await heading(page, 'Cluster sign in').waitFor();
+  await themeIs(page, 'dark');
+}
+
+async function selectPage(page, name) {
+  const toggle = byName(page, 'button', 'Main menu');
+  if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await byName(page, 'link', name).click();
+  await heading(page, name).waitFor();
+  if (await toggle.isVisible()) assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+}
+
+async function focused(page, element) {
+  // Wait for the router and the menu's restore-focus handler to settle.
+  await page.waitForFunction(node => document.activeElement === node, await element.elementHandle());
+}
+
+async function noPageOverflow(page, label) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
+  assert.ok(scrollWidth <= clientWidth, `${label}: ${scrollWidth}px page at ${clientWidth}px viewport`);
+}
+
+async function contrast(page, label) {
+  const { samples, issues } = await page.evaluate(() => {
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const cache = new Map();
+    function rgba(color) {
+      if (!cache.has(color)) {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+        cache.set(color, [r, g, b, a / 255]);
+      }
+      return cache.get(color);
+    }
+    const composite = ([r, g, b, a], background) => [r, g, b].map((value, i) => value * a + background[i] * (1 - a));
+    const luminance = rgb => rgb.map(value => {
+      const srgb = value / 255;
+      return srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4;
+    }).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
+    const dialog = document.querySelector('dialog[open]');
+    const scope = dialog || document.body;
+    const issues = [];
+    let samples = 0;
+    for (const node of scope.querySelectorAll('*')) {
+      if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || node.closest(':disabled, script, style, .xterm-accessibility, .monaco-editor')) continue;
+      const style = getComputedStyle(node);
+      const icon = node.hasAttribute('data-icon');
+      const field = node.matches('input:not([type=hidden]), textarea, select');
+      const placeholder = field && !node.value && node.placeholder;
+      const visibleText = Array.from(node.childNodes).filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent.trim()).filter(Boolean).join(' ');
+      const value = field && (placeholder || (node.type === 'password' ? 'Password value' : node.value));
+      if (!icon && !visibleText && !value) continue;
+      if (node.matches('option') && !node.selected) continue;
+      const layers = [];
+      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+        layers.unshift(rgba(getComputedStyle(ancestor).backgroundColor));
+        if (layers[0][3] === 1) break;
+      }
+      const background = layers.reduce((under, layer) => composite(layer, under), [255, 255, 255]);
+      const foreground = composite(rgba(placeholder ? getComputedStyle(node, '::placeholder').color : style.color), background);
+      const values = [luminance(background), luminance(foreground)].sort((a, b) => b - a);
+      const ratio = (values[0] + .05) / (values[1] + .05);
+      const size = parseFloat(style.fontSize);
+      const threshold = icon || size >= 24 || size >= 18.667 && Number(style.fontWeight) >= 700 ? 3 : 4.5;
+      samples++;
+      if (ratio < threshold) issues.push(`${icon ? 'icon' : visibleText || value}: ${ratio.toFixed(2)} < ${threshold}`);
+    }
+    return { samples, issues };
   });
-  const page = await browser.newPage(),
-    origin = 'http://127.0.0.1:' + server.address().port;
-  page.setDefaultTimeout(12000);
-  const button = name => page.getByRole('button', {
-      name,
-      exact: true
-    }),
-    link = name => page.getByRole('link', {
-      name,
-      exact: true
+  assert.ok(samples > 0, `${label}: no contrast samples`);
+  assert.deepEqual(issues, [], `${label}: ${issues.join('; ')}`);
+}
+
+async function sourceColors(page) {
+  const paths = await readdir('src', { recursive: true });
+  const sources = await Promise.all(paths.filter(path => /\.(css|tsx?|html)$/.test(path) && path !== 'styles/theme.css').map(async path => ({
+    path, content: await readFile(resolve('src', path), 'utf8')
+  })));
+  const issues = await page.evaluate(sources => sources.flatMap(({ path, content }) => {
+    const explicit = /#[\da-f]{3,8}(?![\w-])|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(\s*[.\d]/gi;
+    const tailwind = /\b(?:bg|text|border|outline|ring|fill|stroke|from|via|to|decoration|shadow)-(?:black|white|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b/g;
+    const declaration = /\b(?:color|background(?:-color)?|border(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow)\s*[:=]\s*([^;{}<>\n]+)/gi;
+    const styleContent = /\bstyle=(?:"([^"]*)"|\{\{([\s\S]*?)\}\})|\b((?:color|fill|stroke)="[^"]*")/g;
+    const styles = path.endsWith('.css') ? [content] : Array.from(content.matchAll(styleContent), match => match[1] ?? match[2] ?? match[3]);
+    const names = styles.flatMap(style => Array.from(style.matchAll(declaration))).flatMap(match => {
+      const value = match[1].trim().replace(/^['"]|['"](?:\s*,)?$/g, '').replace(/(?:var|color-mix)\([^;]+/g, '');
+      return value.match(/[a-z]+/gi)?.filter(word => !/^(transparent|currentcolor)$/i.test(word) && CSS.supports('color', word)) ?? [];
     });
-  const login = async name => {
-    await page.getByLabel('Username').fill(name);
-    await page.getByLabel('Password', {
-      exact: true
-    }).fill(name);
-    await button('Sign in').click();
-    await button('Sign out').waitFor();
+    return [...content.matchAll(explicit), ...content.matchAll(tailwind)].map(match => match[0]).concat(names).map(value => path + ': ' + value);
+  }), sources);
+  assert.deepEqual(issues, [], 'Use M3 roles for every authored color');
+}
+
+async function openScenario(browser, origin, width, scenario) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'light' });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    page.on('dialog', dialog => {
+      nativeDialogs.push(dialog.type() + ': ' + dialog.message());
+      void dialog.dismiss();
+    });
+    await page.goto(origin);
+    await heading(page, 'Cluster sign in').waitFor();
+    await scenario(page, origin);
+  } finally {
+    await context.close();
+  }
+}
+
+async function appearance(page, origin, width) {
+  const snap = async (theme, name) => {
+    const label = `${width}-${theme}-${name.toLowerCase().replaceAll(' ', '-')}`;
+    await noPageOverflow(page, label);
+    await contrast(page, label);
+    await page.screenshot({ path: resolve(screenshots, label + '.png'), fullPage: true });
   };
-  await page.goto(origin);
-  await login('admin');
-  await link('Settings').click();
-  await page.getByLabel('Theme', {exact: true}).selectOption('dark');
-  await page.locator('[data-theme=dark]').waitFor();
-  await page.reload();
-  await page.locator('[data-theme=dark]').waitFor();
-  console.log('PASS session and persisted preferences');
+  await themeIs(page, 'dark');
+  await snap('dark', 'Sign in');
+  // The product always signs in in Dark. Exercise the same form with Light roles for contrast.
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await snap('light', 'Sign in');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await login(page, 'admin');
+  await heading(page, 'Overview').waitFor();
+  await themeIs(page, 'dark');
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const toggle = byName(page, 'button', 'Main menu');
+  if (await toggle.isVisible()) {
+    assert.ok(await nav.isHidden());
+    await toggle.click();
+    await snap('dark', 'Expanded navigation');
+    await byName(page, 'link', 'Overview').focus();
+    await page.keyboard.press('Escape');
+    await focused(page, toggle);
+    assert.ok(await nav.isHidden());
+    await toggle.click();
+    await heading(page, 'Overview').click();
+    assert.ok(await nav.isHidden());
+    await toggle.click();
+  }
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), names);
+  await selectPage(page, 'Overview');
+
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') {
+      await account(page, 'admin').click();
+      await menuItem(page, 'Settings').click();
+      await page.getByLabel('Theme', { exact: true }).selectOption('light');
+      await themeIs(page, 'light');
+      await page.reload();
+      await themeIs(page, 'light');
+    }
+    for (const name of names) {
+      await selectPage(page, name);
+      if (name === 'Workloads' || name === 'Explorer') await page.getByRole('table').waitFor();
+      if (name === 'Catalog') await page.getByText('Demo', { exact: true }).waitFor();
+      await snap(theme, name);
+      if (width === 390 && name === 'Workloads') {
+        const table = page.getByRole('region', { name: 'Pod table' });
+        await table.focus();
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(node => node.scrollLeft > 0, await table.elementHandle());
+      }
+    }
+    await account(page, 'admin').click();
+    await menuItem(page, 'Users').waitFor();
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(), adminItems);
+    await snap(theme, 'Account menu');
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Resource', { exact: true }).selectOption('demo.io/v1/widgets');
+    await page.getByRole('row').filter({ hasText: 'sample' }).getByRole('button', { name: 'Delete' }).click();
+    await snap(theme, 'Delete dialog');
+    await page.keyboard.press('Escape');
+  }
+
+  if (width === 1440) {
+    await sourceColors(page);
+    for (const name of adminItems.slice(0, 3)) {
+      await account(page, 'admin').click();
+      await menuItem(page, name).click();
+      await heading(page, name).waitFor();
+      await page.getByRole('table').waitFor();
+    }
+    await selectPage(page, 'Explorer');
+    await byName(page, 'link', 'Explorer').focus();
+    await page.keyboard.press('Tab');
+    await focused(page, account(page, 'admin'));
+    const outline = await account(page, 'admin').evaluate(node => ({
+      shown: node.matches(':focus-visible'),
+      width: parseFloat(getComputedStyle(node).outlineWidth),
+      style: getComputedStyle(node).outlineStyle
+    }));
+    assert.ok(outline.shown && outline.width >= 3 && outline.style !== 'none');
+    await page.keyboard.press('Enter');
+    await focused(page, menuItem(page, 'Tenants'));
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowUp');
+    await focused(page, menuItem(page, 'Settings'));
+    await page.keyboard.press('Enter');
+    await heading(page, 'Settings').waitFor();
+    await page.keyboard.press('Space');
+    await focused(page, menuItem(page, 'Tenants'));
+    await page.keyboard.press('Escape');
+    await focused(page, account(page, 'admin'));
+    assert.equal(await page.getByRole('menu').count(), 0);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.getByRole('menu').count(), 0);
+    await focused(page, page.getByLabel('Project', { exact: true }));
+
+    await page.getByLabel('Theme', { exact: true }).selectOption('system');
+    await page.waitForFunction(() => document.querySelector('#theme-select').value === 'system');
+    await themeIs(page, 'light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await themeIs(page, 'dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await themeIs(page, 'light');
+    await signOut(page, 'admin');
+
+    await page.goto(origin);
+    await login(page, 'dev');
+    await themeIs(page, 'dark');
+    await heading(page, 'Overview').waitFor();
+    const project = page.getByLabel('Project', { exact: true });
+    await project.locator('option').first().waitFor({ state: 'attached' });
+    assert.deepEqual(await project.locator('option').allTextContents(), ['dev']);
+    assert.deepEqual(await projectStatuses(page, ['team-a', 'team-b', 'dev']), [403, 403, 200]);
+    await account(page, 'dev').click();
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Settings', 'Sign out']);
+    await heading(page, 'Overview').click();
+    assert.equal(await page.getByRole('menu').count(), 0);
+    await page.keyboard.press('Escape');
+    await page.goto(origin + '/admin/users');
+    await page.getByText('Access denied', { exact: true }).waitFor();
+    await selectPage(page, 'Workloads');
+    await byName(page, 'button', 'Terminal').click();
+    await page.locator('.xterm-helper-textarea').focus();
+    await page.keyboard.type('echo dev-session');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.xterm-accessibility-tree [role=listitem]')].some(row => row.textContent.trim() === 'dev-session'));
+    await byName(page, 'button', 'Close').click();
+    console.log('PASS theme persistence and System changes, admin and dev navigation, keyboard focus, dev exec, and M3 color source scan');
+  }
+  console.log(`PASS ${width}px layout and contrast in Dark and Light`);
+}
+
+async function resourceWorkflow(page, origin) {
+  const button = name => byName(page, 'button', name);
+  const link = name => byName(page, 'link', name);
+  await login(page, 'admin');
+  await account(page, 'admin').click();
+  await menuItem(page, 'Settings').click();
+  await page.getByLabel('Theme', { exact: true }).selectOption('system');
+  await themeIs(page, 'light');
   await link('Explorer').click();
   await page.getByLabel('Resource', {
     exact: true
@@ -89,6 +337,10 @@ try {
     response.request().method() === method && new URL(response.url()).pathname.endsWith(path)
   );
   await setYaml(JSON.stringify(widget));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await themeIs(page, 'dark');
+  await page.keyboard.press('Tab');
+  await focused(page, button('Close'));
   const createdResponse = waitForWrite('POST', widgetCollection);
   await button('Save').click();
   const created = await createdResponse;
@@ -106,8 +358,24 @@ try {
   await page.getByRole('dialog').waitFor({
     state: 'detached'
   });
-  page.once('dialog', d => d.accept('browser-widget'));
   await row.getByText('Delete').click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete browser-widget' });
+  const confirm = deleteDialog.getByRole('button', { name: 'Delete' });
+  await deleteDialog.getByLabel('Resource name').fill('Browser-widget');
+  assert.ok(await confirm.isDisabled());
+  const unexpectedWrites = [];
+  const watchDelete = request => {
+    if (request.method() === 'DELETE' && request.url().endsWith('/browser-widget')) unexpectedWrites.push(request.url());
+  };
+  page.on('request', watchDelete);
+  await page.keyboard.press('Enter');
+  assert.ok(await deleteDialog.isVisible());
+  assert.deepEqual(unexpectedWrites, []);
+  page.off('request', watchDelete);
+  await deleteDialog.getByLabel('Resource name').fill('browser-widget');
+  const deletion = waitForWrite('DELETE', widgetCollection + '/browser-widget');
+  await confirm.click();
+  assert.ok((await deletion).ok());
   await row.waitFor({
     state: 'detached'
   });
@@ -116,8 +384,10 @@ try {
   await page.getByLabel('Resource', {
     exact: true
   }).selectOption('apps/v1/deployments');
-  page.once('dialog', d => d.accept('3'));
   await button('Scale').click();
+  const scale = page.getByRole('dialog', { name: 'Scale frontend' });
+  await scale.getByLabel('Replica count').fill('3');
+  await scale.getByRole('button', { name: 'Scale' }).click();
   await page.getByRole('cell', {
     name: /Progressing 3|Available 3/
   }).waitFor();
@@ -129,24 +399,52 @@ try {
   await button('Close').click();
   await button('Terminal').click();
   await page.locator('.xterm-helper-textarea').focus();
-  await page.keyboard.type('echo sample');
+  const terminalRows = page.locator('.xterm-accessibility-tree [role=listitem]');
+  await terminalRows.getByText('Mock terminal', { exact: true }).waitFor({ state: 'attached' });
+  await page.keyboard.type('echo ');
+  await terminalRows.getByText(/\$ echo/).waitFor({ state: 'attached' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await themeIs(page, 'light');
+  await page.keyboard.type('sample');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => [...document.querySelectorAll('.xterm-accessibility-tree [role=listitem]')].some(row => row.textContent.trim() === 'sample'));
-  await button('Close').click();
-  console.log('PASS scale, logs, terminal');
-  await button('Sign out').click();
-  await page.getByLabel('Username').waitFor();
-  await page.reload();
-  await login('alice');
+  await page.keyboard.press('F6');
+  await focused(page, button('Close'));
+  await page.keyboard.press('Enter');
+  console.log('PASS scale, logs, terminal, and editor/terminal theme changes');
+  await signOut(page, 'admin');
+  await login(page, 'alice');
+  await heading(page, 'Overview').waitFor();
   const project = page.getByLabel('Project', {exact: true});
   await project.locator('option', {hasText: /^team-a$/}).waitFor({state: 'attached'});
   assert.deepEqual(await project.locator('option').allTextContents(), ['team-a']);
-  assert.equal(await link('Users').count(), 0);
+  await button('Account: alice').click();
+  assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Settings', 'Sign out']);
+  assert.deepEqual(await projectStatuses(page, ['team-a', 'team-b', 'dev']), [200, 403, 403]);
   await page.goto(origin + '/admin/users');
   await page.getByText('Access denied', {
     exact: true
   }).waitFor();
   console.log('PASS alice isolation');
+}
+
+await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
+let browser;
+try {
+  await mkdir(screenshots, { recursive: true });
+  browser = await chromium.launch({
+    args: ['--no-sandbox'],
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
+  });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const results = await Promise.allSettled([
+    openScenario(browser, origin, 1440, (page, origin) => appearance(page, origin, 1440)),
+    openScenario(browser, origin, 390, (page, origin) => appearance(page, origin, 390)),
+    openScenario(browser, origin, 1440, resourceWorkflow)
+  ]);
+  const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+  if (nativeDialogs.length) errors.push(new Error('Native dialogs: ' + nativeDialogs.join(', ')));
+  if (errors.length) throw new AggregateError(errors, 'Console browser checks failed');
 } finally {
   await browser?.close();
   server.closeAllConnections();

@@ -104,8 +104,9 @@ async function lifecycle() {
     missing('configmap', `${RELEASE}-extra`, 'team-a');
   });
   await check('alice deletes the release: its finalizer removes the objects', async () => {
-    page.once('dialog', prompt => prompt.accept(RELEASE));
     await row.getByRole('button', { name: 'Delete', exact: true }).click();
+    await dialog.getByLabel('Resource name').fill(RELEASE);
+    await submit('Delete');
     await until('the release to be gone', () => absent([RELEASES, RELEASE, '-n', 'team-a']), 90);
     missing('configmap', `${RELEASE}-main`, 'team-a');
     await row.waitFor({ state: 'detached' });

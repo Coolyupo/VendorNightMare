@@ -1,10 +1,38 @@
 import { useEffect, useState, useRef } from 'react';
+import { Dialog } from '../components/Dialog';
+import { color, useResolvedTheme } from '../theme';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { base, request, identify } from '../api/client';
 import { wsUrl } from '../api/watch';
 import { channel, decodeFrame, closeStdin } from '../api/exec';
+function terminalTheme() {
+  return {
+    background: color('surface-container-lowest'),
+    foreground: color('on-surface'),
+    cursor: color('primary'),
+    cursorAccent: color('on-primary'),
+    selectionBackground: color('secondary-container'),
+    selectionForeground: color('on-secondary-container'),
+    black: color('surface-container-lowest'),
+    red: color('error'),
+    green: color('success'),
+    yellow: color('warning'),
+    blue: color('tertiary'),
+    magenta: color('secondary'),
+    cyan: color('primary'),
+    white: color('on-surface'),
+    brightBlack: color('on-surface-variant'),
+    brightRed: color('error'),
+    brightGreen: color('success'),
+    brightYellow: color('warning'),
+    brightBlue: color('tertiary'),
+    brightMagenta: color('secondary'),
+    brightCyan: color('primary'),
+    brightWhite: color('on-surface')
+  };
+}
 export function Pod({
   path,
   mode,
@@ -18,6 +46,9 @@ export function Pod({
 }) {
   const [container, set] = useState(pod.spec.containers[0].name);
   const host = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const terminal = useRef<Terminal | null>(null);
+  const theme = useResolvedTheme();
   const [logs, write] = useState('');
   useEffect(() => {
     const abort = new AbortController();
@@ -48,9 +79,18 @@ export function Pod({
       };
     }
     const term = new Terminal({
-        screenReaderMode: true
+        screenReaderMode: true,
+        minimumContrastRatio: 4.5,
+        theme: terminalTheme()
       }),
       fit = new FitAddon();
+    terminal.current = term;
+    term.attachCustomKeyEventHandler(event => {
+      if (event.type !== 'keydown' || event.key !== 'F6') return true;
+      event.preventDefault();
+      closeButton.current?.focus();
+      return false;
+    });
     term.loadAddon(fit);
     term.open(host.current!);
     fit.fit();
@@ -94,8 +134,16 @@ export function Pod({
       const closeFrame = closeStdin(ws.protocol);
       if (ws.readyState === 1 && closeFrame) ws.send(closeFrame);
       ws.close();
+      terminal.current = null;
       term.dispose();
     };
   }, [path, mode, container]);
-  return <dialog open><header><h2>{mode} · {pod.metadata.name}</h2><button onClick={close}>Close</button></header><select value={container} onChange={e => set(e.target.value)}>{pod.spec.containers.map((c: any) => <option key={c.name}>{c.name}</option>)}</select>{mode === 'Logs' ? <pre>{logs}</pre> : <div ref={host} />}</dialog>;
+  useEffect(() => {
+    if (terminal.current) terminal.current.options.theme = terminalTheme();
+  }, [theme]);
+  return <Dialog title={mode + ' · ' + pod.metadata.name} onClose={close} dismissible={mode !== 'Terminal'}
+    actions={<button ref={closeButton} className="text" onClick={close}>Close</button>}>
+    <label className="field">Container<select value={container} onChange={e => set(e.target.value)}>{pod.spec.containers.map((c: any) => <option key={c.name}>{c.name}</option>)}</select></label>
+    {mode === 'Logs' ? <pre>{logs}</pre> : <><p>Press F6 to move focus from the terminal to Close.</p><div className="terminal-host" ref={host} /></>}
+  </Dialog>;
 }

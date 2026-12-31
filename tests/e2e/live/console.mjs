@@ -25,8 +25,9 @@ export async function consoleFor(browser, username, base = origin) {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password', { exact: true }).fill(readState().passwords[username]);
   await button('Sign in').click();
-  await button('Sign out').waitFor();
+  const account = button('Account: ' + username);
+  await account.waitFor();
   const cookie = (await context.cookies()).find(c => c.name === 'akuma_session');
   equal([cookie?.secure, cookie?.httpOnly], [true, true], 'browser cookie Secure, HttpOnly');
-  return { page, button, link, project: page.getByLabel('Project', { exact: true }) };
+  return { page, button, link, account, menuitem: name => page.getByRole('menuitem', { name, exact: true }), project: page.getByLabel('Project', { exact: true }) };
 }

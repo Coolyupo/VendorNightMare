@@ -2,8 +2,9 @@ import { http, HttpResponse, ws } from 'msw';
 import { setupWorker } from 'msw/browser';
 import { base, me, projects, passwords } from '../api/client';
 import type { Resource } from '../api/discovery';
+import { matches, type Access } from '../rbac/Can';
 import { collection, prefix } from '../api/discovery';
-const resources: Resource[] = [['', 'pods', 'Pod', true], ['apps', 'deployments', 'Deployment', true], ['demo.io', 'widgets', 'Widget', true], ['tenancy.akuma.io', 'tenants', 'Tenant', false], ['iam.akuma.io', 'users', 'User', false], ['iam.akuma.io', 'groups', 'Group', false]].map(([g, n, k, ns]) => ({
+const resources: Resource[] = [['', 'pods', 'Pod', true], ['apps', 'deployments', 'Deployment', true], ['demo.io', 'widgets', 'Widget', true], ['tenancy.akuma.io', 'tenants', 'Tenant', false], ['iam.akuma.io', 'users', 'User', false], ['iam.akuma.io', 'groups', 'Group', false], ['catalog.akuma.io', 'catalogtemplates', 'CatalogTemplate', false], ['catalog.akuma.io', 'catalogreleases', 'CatalogRelease', true]].map(([g, n, k, ns]) => ({
   group: String(g),
   version: String(g).endsWith('akuma.io') ? 'v1alpha1' : 'v1',
   name: String(n),
@@ -11,8 +12,9 @@ const resources: Resource[] = [['', 'pods', 'Pod', true], ['apps', 'deployments'
   namespaced: Boolean(ns),
   verbs: ['get', 'list', 'watch', 'update', 'create', 'delete', 'patch']
 }));
-const objects = new Map<string, any>(),
-  credentials = new Map([['admin', 'admin'], ['alice', 'alice']]);
+const objects = new Map<string, any>();
+const teams = ['team-a', 'team-b', 'dev'];
+const credentials = new Map([['admin', 'admin'], ['alice', 'alice'], ['dev', 'dev']]);
 let rv = 1;
 const watchers = new Set<(path: string, event: any) => void>();
 const json = (v: any, status = 200) => HttpResponse.json(v, {
@@ -23,7 +25,16 @@ const fail = (code: number, message: string) => json({
   code,
   message
 }, code);
-for (const r of resources) for (const ns of r.namespaced ? ['team-a', 'team-b'] : ['']) for (const name of r.name === 'users' ? ['admin', 'alice'] : [r.name === 'deployments' ? 'frontend' : r.name === 'pods' ? 'frontend-0' : r.name === 'tenants' ? 'team-a' : r.name === 'widgets' ? 'sample' : 'developers']) {
+const sampleNames: Record<string, string[]> = {
+  users: [...credentials.keys()],
+  deployments: ['frontend'],
+  pods: ['frontend-0'],
+  tenants: ['team-a'],
+  widgets: ['sample'],
+  groups: ['developers'],
+  catalogtemplates: ['demo-1']
+};
+for (const r of resources) for (const ns of r.namespaced ? teams : ['']) for (const name of sampleNames[r.name] ?? []) {
   objects.set(collection(r, ns) + '/' + name, {
     kind: r.kind,
     apiVersion: [r.group, r.version].filter(Boolean).join('/'),
@@ -41,6 +52,13 @@ for (const r of resources) for (const ns of r.namespaced ? ['team-a', 'team-b'] 
       }]
     } : r.name === 'deployments' ? {
       replicas: 2
+    } : r.name === 'catalogtemplates' ? {
+      displayName: 'Demo',
+      chart: 'demo',
+      version: '1.0.0',
+      sourceName: 'local',
+      digest: 'mock-demo',
+      description: 'Example chart for the mock Console.'
     } : {},
     status: {
       phase: 'Running',
@@ -57,13 +75,38 @@ function identity(user: string) {
   return {
     user: {
       username: user,
-      groups: user === 'admin' ? ['akuma:admins'] : ['akuma:team-a-dev']
+      groups: user === 'admin' ? ['akuma:admins'] : user === 'dev' ? ['akuma:dev-admin'] : ['akuma:team-a-dev']
     },
     csrfToken: sessionStorage.getItem('mock.token')
   };
 }
-function allowed(user: string, a: any) {
-  return user === 'admin' || a.namespace === 'team-a' && ['get', 'list', 'watch'].includes(a.verb) && !['exec'].includes(a.subresource);
+function accessibleProjects(user: string) {
+  return user === 'admin' ? teams : user === 'dev' ? ['dev'] : user === 'alice' ? ['team-a'] : [];
+}
+const readVerbs = ['get', 'list', 'watch'];
+function rules(user: string, namespace?: string) {
+  if (user === 'admin') return [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }];
+  if (!namespace) return [{ apiGroups: ['catalog.akuma.io'], resources: ['catalogtemplates'], verbs: readVerbs }];
+  if (!accessibleProjects(user).includes(namespace)) return [];
+  return resources.filter(r => r.namespaced).map(r => ({
+    apiGroups: [r.group],
+    resources: r.name === 'pods' ? ['pods', 'pods/log', ...(user === 'dev' ? ['pods/exec'] : [])]
+      : r.name === 'deployments' && user === 'dev' ? ['deployments', 'deployments/scale'] : [r.name],
+    verbs: user === 'dev' ? r.verbs : readVerbs
+  }));
+}
+function allowed(user: string, access: Access) {
+  return rules(user, access.namespace).some(rule => matches(rule, access));
+}
+function target(path: string) {
+  const namespace = path.match(/\/namespaces\/([^/]+)/)?.[1];
+  for (const r of resources) {
+    if (r.namespaced && !namespace) continue;
+    const p = collection(r, namespace ?? '');
+    if (path !== p && !path.startsWith(p + '/')) continue;
+    const [, name, subresource] = path.slice(p.length).split('/');
+    return { r, p, group: r.group, resource: r.name, namespace: r.namespaced ? namespace : undefined, name, subresource };
+  }
 }
 const attempts = new Map<string, {
   count: number;
@@ -118,7 +161,7 @@ export const handlers = [http.all('/auth/:op', async ({
   if (method !== 'GET' && request.headers.get('X-CSRF-Token') !== identity(user).csrfToken) return fail(403, 'CSRF token required');
   const body = method === 'GET' ? {} : (await request.clone().json().catch(() => ({}))) as any;
   if (path === projects) return json({
-    items: (user === 'alice' ? ['team-a'] : ['team-a', 'team-b']).map(name => ({
+    items: accessibleProjects(user).map(name => ({
       metadata: {
         name
       }
@@ -126,10 +169,13 @@ export const handlers = [http.all('/auth/:op', async ({
   });
   if (path === me) {
     const key = 'mock.preference.' + user;
-    if (method === 'PUT') localStorage.setItem(key, JSON.stringify(body.preference));
+    if (method === 'PUT') {
+      const theme = localStorage.getItem(key) === null ? 'dark' : 'system';
+      localStorage.setItem(key, JSON.stringify({ theme, ...body.preference }));
+    }
     return json({
       username: user,
-      preference: JSON.parse(localStorage.getItem(key) || '{"theme":"system"}')
+      preference: JSON.parse(localStorage.getItem(key) || '{"theme":"dark"}')
     });
   }
   if (path === passwords) {
@@ -147,15 +193,7 @@ export const handlers = [http.all('/auth/:op', async ({
   });
   if (path.endsWith('/selfsubjectrulesreviews')) return json({
     status: {
-      resourceRules: user === 'admin' ? [{
-        apiGroups: ['*'],
-        resources: ['*'],
-        verbs: ['*']
-      }] : body.spec.namespace === 'team-a' ? [{
-        apiGroups: ['*'],
-        resources: ['*'],
-        verbs: ['list', 'get', 'watch']
-      }] : []
+      resourceRules: rules(user, body.spec.namespace)
     }
   });
   if (path === '/apis' || path === '/api') {
@@ -201,16 +239,11 @@ export const handlers = [http.all('/auth/:op', async ({
     openapi: '3.0.0',
     paths: {}
   });
-  for (const r of resources) {
-    const ns = path.match(/\/namespaces\/([^/]+)/)?.[1] || 'team-a',
-      p = collection(r, ns);
-    if (path !== p && !path.startsWith(p + '/')) continue;
-    const [, name, sub] = path.slice(p.length).split('/');
-    if (!allowed(user, {
-      namespace: r.namespaced ? ns : '',
-      verb: method === 'GET' ? 'get' : 'update',
-      subresource: sub
-    })) return fail(403, 'Access denied');
+  const match = target(path);
+  if (match) {
+    const { r, p, name, subresource: sub } = match;
+    const verb = method === 'GET' ? (name ? 'get' : 'list') : ({ POST: 'create', PUT: 'update', PATCH: 'patch', DELETE: 'delete' } as Record<string, string>)[method];
+    if (!verb || !allowed(user, { ...match, verb })) return fail(403, 'Access denied');
     if (sub === 'log') {
       let timer: ReturnType<typeof setInterval>;
       const stream = new ReadableStream({
@@ -284,11 +317,13 @@ export const handlers = [http.all('/auth/:op', async ({
       subs.delete(m.id);
       return;
     }
-    if (!current()) {
+    const user = current();
+    if (!user) {
       client.close(1008);
       return;
     }
-    if (current() !== 'admin' && !m.path.includes('/namespaces/team-a/')) {
+    const resource = target(m.path);
+    if (!resource || resource.name || !allowed(user, { ...resource, verb: 'watch' })) {
       client.send(JSON.stringify({
         id: m.id,
         event: {
@@ -326,7 +361,9 @@ export const handlers = [http.all('/auth/:op', async ({
 }), ws.link(location.origin.replace(/^http/, 'ws') + base + '/*/exec').addEventListener('connection', ({
   client
 }) => {
-  if (current() !== 'admin') {
+  const user = current();
+  const resource = target(new URL(client.url).pathname.slice(base.length));
+  if (!user || !resource || resource.resource !== 'pods' || resource.subresource !== 'exec' || !allowed(user, { ...resource, verb: 'create' })) {
     client.close(1008);
     return;
   }

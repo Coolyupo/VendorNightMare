@@ -1,9 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { parse, stringify } from 'yaml';
-import { api, password, segment } from '../api/client';
+import { api, cache, password, segment, session } from '../api/client';
 import { collection, schema, type Resource } from '../api/discovery';
 import { subscribe } from '../api/watch';
+import { ConfirmDialog, Dialog, PromptDialog } from '../components/Dialog';
+import { TableScroll } from '../components/TableScroll';
 import { Can } from '../rbac/Can';
 const Editor = lazy(() => import('./Editor')),
   Pod = lazy(() => import('./Pod').then(m => ({
@@ -33,6 +35,8 @@ export function Resources({
       name: string;
     } | null>(null),
     draft = useRef('');
+  const [deleting, setDeleting] = useState<{ name: string; url: string } | null>(null);
+  const [scaling, setScaling] = useState<{ name: string; url: string; initial: string } | null>(null);
   const [pod, setPod] = useState<any>();
   const [secretFor, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
@@ -137,29 +141,12 @@ export function Resources({
     name: 'Name'
   }];
   return <section><header><h2>{r.kind}</h2><Can access={access('create')}><button onClick={() => open()}>Create {r.kind}</button></Can></header>{(err || q.error) && <p role="alert">{err || String(q.error)}</p>}
- {q.isLoading ? 'Loading resources…' : <table><thead><tr>{cols.map((c: any) => <th key={c.name}>{c.name}</th>)}{work && <th>Status</th>}<th>Actions</th></tr></thead><tbody>{rows.map((row: any) => {
+ {q.isLoading ? 'Loading resources…' : <TableScroll label={r.kind + ' table'}><table><thead><tr>{cols.map((c: any) => <th key={c.name}>{c.name}</th>)}{work && <th>Status</th>}<th>Actions</th></tr></thead><tbody>{rows.map((row: any) => {
           const o = row.object || {},
             name = o.metadata?.name || row.cells[0],
             url = path + '/' + segment(name);
-          return <tr key={name}>{row.cells.map((c: any, i: number) => <td key={i}>{String(c ?? '—')}</td>)}{work && <td>{r.name === 'pods' ? o.status?.phase : o.status?.observedGeneration >= o.metadata?.generation && (o.status?.updatedReplicas ?? 0) === o.spec?.replicas && (o.status?.availableReplicas ?? 0) === o.spec?.replicas ? 'Available' : 'Progressing'} {o.spec?.replicas}</td>}<td><Can access={access('get', name)}><button onClick={() => open(name)}>YAML</button></Can><Can access={access('delete', name)}><button onClick={() => run(async () => {
-                  if (prompt('Type the name to delete ' + name) === name) {
-                    await api(url, 'DELETE');
-                    await q.refetch();
-                  }
-                })}>Delete</button></Can>
- {work && r.name === 'deployments' && <><Can access={access('patch', name, 'scale')}><button onClick={() => run(async () => {
-                    const v = prompt('Replica count', String(o.spec.replicas));
-                    if (v === null) return;
-                    if (!/^\d+$/.test(v)) throw Error('Enter a nonnegative integer');
-                    await api(url + '/scale', 'PATCH', {
-                      spec: {
-                        replicas: Number(v)
-                      }
-                    }, {
-                      'Content-Type': 'application/merge-patch+json'
-                    });
-                    await q.refetch();
-                  })}>Scale</button></Can><Can access={access('patch', name)}><button onClick={() => run(async () => {
+          return <tr key={name}>{row.cells.map((c: any, i: number) => <td key={i}>{String(c ?? '—')}</td>)}{work && <td>{r.name === 'pods' ? o.status?.phase : o.status?.observedGeneration >= o.metadata?.generation && (o.status?.updatedReplicas ?? 0) === o.spec?.replicas && (o.status?.availableReplicas ?? 0) === o.spec?.replicas ? 'Available' : 'Progressing'} {o.spec?.replicas}</td>}<td><Can access={access('get', name)}><button onClick={() => open(name)}>YAML</button></Can><Can access={access('delete', name)}><button onClick={() => setDeleting({ name, url })}>Delete</button></Can>
+ {work && r.name === 'deployments' && <><Can access={access('patch', name, 'scale')}><button onClick={() => setScaling({ name, url, initial: String(o.spec?.replicas ?? 1) })}>Scale</button></Can><Can access={access('patch', name)}><button onClick={() => run(async () => {
                     await api(url, 'PATCH', {
                       spec: {
                         template: {
@@ -180,22 +167,30 @@ export function Resources({
                   path: url,
                   pod: o
                 })}>{mode}</button></Can>)}{r.name === 'users' && <Can access={access('update', name)}><button onClick={() => setSecret(name)}>Set password</button></Can>}</td></tr>;
-        })}</tbody></table>}
- {editing && <dialog open><h2>{editing.name || 'New ' + r.kind}</h2><Suspense fallback="Loading editor…"><Editor initial={editing.initial} change={capture} /></Suspense>{!!definition && <details><summary>Resource schema</summary><pre>{stringify(definition)}</pre></details>}<p role="alert">{err}</p><button onClick={() => edit(null)}>Close</button><Can access={access(editing.name ? 'update' : 'create', editing.name || undefined)}><button disabled={busy} onClick={() => run(async () => {
+        })}</tbody></table></TableScroll>}
+ {deleting && <ConfirmDialog title={'Delete ' + deleting.name} requireText={deleting.name} confirmLabel="Delete" danger onClose={() => setDeleting(null)} onConfirm={async () => {
+    await api(deleting.url, 'DELETE');
+    await q.refetch();
+  }}><p>Type <strong>{deleting.name}</strong> to delete this resource.</p></ConfirmDialog>}
+ {scaling && <PromptDialog title={'Scale ' + scaling.name} label="Replica count" initial={scaling.initial} confirmLabel="Scale"
+    validate={value => /^\d+$/.test(value) ? undefined : 'Enter a nonnegative integer.'} onClose={() => setScaling(null)} onConfirm={async value => {
+      await api(scaling.url + '/scale', 'PATCH', { spec: { replicas: Number(value) } }, { 'Content-Type': 'application/merge-patch+json' });
+      await q.refetch();
+    }} />}
+ {editing && <Dialog title={editing.name || 'New ' + r.kind} onClose={() => edit(null)} dismissible={false}><Suspense fallback="Loading editor…"><Editor initial={editing.initial} change={capture} /></Suspense>{!!definition && <details><summary>Resource schema</summary><pre>{stringify(definition)}</pre></details>}<p role="alert">{err}</p><div className="dialog-actions"><button className="text" disabled={busy} onClick={() => edit(null)}>Close</button><Can access={access(editing.name ? 'update' : 'create', editing.name || undefined)}><button className="filled" disabled={busy} onClick={() => run(async () => {
           const o = parse(draft.current);
           await api(path + (editing.name ? '/' + segment(editing.name) : ''), editing.name ? 'PUT' : 'POST', o);
           edit(null);
           await q.refetch();
           if (!editing.name && r.name === 'users') setSecret(o.metadata.name);
-        })}>Save</button></Can></dialog>}
- {secretFor && <dialog open><h2>Set password for {secretFor}</h2><p>The account exists. Save its password below.</p><form onSubmit={e => {
+        })}>Save</button></Can></div></Dialog>}
+ {secretFor && <Dialog title={'Set password for ' + secretFor} onClose={() => setSecret('')} dismissible={!busy}><p>The account exists. Save its password below.</p><form onSubmit={e => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         void run(async () => {
           await password(secretFor, String(data.get('password')), String(data.get('current') || '') || undefined);
           setSecret('');
         });
-      }}>{session?.user.username === secretFor && <input name="current" type="password" placeholder="Current password" required />}<input name="password" type="password" placeholder="New password" required /><p role="alert">{err}</p><button disabled={busy}>Save password</button><button type="button" onClick={() => setSecret('')}>Close</button></form></dialog>}
+      }}>{session?.user.username === secretFor && <input name="current" type="password" aria-label="Current password" placeholder="Current password" required />}<input name="password" type="password" aria-label="New password" placeholder="New password" required /><p role="alert">{err}</p><div className="dialog-actions"><button className="text" type="button" disabled={busy} onClick={() => setSecret('')}>Close</button><button className="filled" disabled={busy}>Save password</button></div></form></Dialog>}
  {pod && <Suspense fallback="Opening…"><Pod {...pod} close={() => setPod(null)} /></Suspense>}</section>;
 }
-import { cache, session } from '../api/client';

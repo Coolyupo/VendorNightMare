@@ -153,13 +153,15 @@ it('moves edits between the form and YAML', async () => {
 });
 
 it('deletes a release only after its name is confirmed', async () => {
-  const prompt = vi.fn(() => 'wrong');
-  vi.stubGlobal('prompt', prompt);
   render(view('team-a'));
   await click('Delete');
+  type('Resource name', 'wrong');
+  const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(confirm);
   expect(state.writes).toEqual([]);
-  prompt.mockReturnValue('shop');
-  await click('Delete');
+  type('Resource name', 'shop');
+  fireEvent.click(confirm);
   expect(await screen.findByText('No releases in team-a.')).toBeTruthy();
 });
 

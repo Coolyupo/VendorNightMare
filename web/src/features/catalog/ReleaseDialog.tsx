@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { parse, stringify } from 'yaml';
+import { Dialog } from '../../components/Dialog';
 import { api } from '../../api/client';
 import { releasePath, type Release, type Template } from './resources';
 import { fields, isObject, validate, type Json } from './schema';
@@ -92,8 +93,9 @@ export function ReleaseDialog({
     }
   }
   const title = release ? 'Upgrade ' + release.metadata.name : 'Install ' + (initial?.spec.displayName || 'chart');
-  return <dialog open aria-label={title}><h2>{title}</h2><form noValidate onSubmit={e => {
+  return <Dialog title={title} onClose={close} dismissible={!busy}><form noValidate onSubmit={e => {
       e.preventDefault();
+      if (busy) return;
       if (e.currentTarget.elements.namedItem('release-name') && !e.currentTarget.reportValidity()) return;
       attempt(() => void save(parsed()));
     }}>
@@ -108,11 +110,7 @@ export function ReleaseDialog({
           if (yaml) setValues(parsed());
           setDraft(yaml ? null : text);
         })}>{yaml ? 'Use form' : 'Edit as YAML'}</button>}</header>
- {yaml ? <textarea aria-label="Values YAML" rows={14} spellCheck={false} style={{
-        width: '100%',
-        fontFamily: 'monospace',
-        border: '1px solid #acbfba'
-      }} placeholder="# Leave empty to use the chart defaults" value={text} onChange={e => setDraft(e.target.value)} /> : <ValuesForm key={selected} list={form.fields} values={values} errors={errors} change={setValues} />}
+ {yaml ? <textarea aria-label="Values YAML" rows={14} spellCheck={false} className="yaml-values" placeholder="# Leave empty to use the chart defaults" value={text} onChange={e => setDraft(e.target.value)} /> : <ValuesForm key={selected} list={form.fields} values={values} errors={errors} change={setValues} />}
  {!yaml && form.unsupported.length > 0 && <p>Available only as YAML: {form.unsupported.join(', ')}</p>}
- <p role="alert">{err}</p><button type="button" onClick={close}>Close</button><button disabled={busy || !template}>{release ? 'Upgrade' : 'Install'}</button></form></dialog>;
+ <p role="alert">{err}</p><div className="dialog-actions"><button className="text" type="button" disabled={busy} onClick={close}>Close</button><button className="filled" disabled={busy || !template}>{release ? 'Upgrade' : 'Install'}</button></div></form></Dialog>;
 }
