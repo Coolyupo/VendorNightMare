@@ -23,8 +23,8 @@ def check(name, condition, detail=""):
     print(f"{'PASS' if condition else 'FAIL'} {name}{'' if condition else f': {detail}'}")
 
 
-def helm(*args):
-    return subprocess.run(["helm", *args], capture_output=True, text=True, timeout=60)
+def helm(*args, env=None):
+    return subprocess.run(["helm", *args], env=env, capture_output=True, text=True, timeout=60)
 
 
 def render(*args, release="platform-suite"):
@@ -73,6 +73,103 @@ check("names follow the release and stay valid for the longest one", all(d["meta
 override = hooks(render("--set", "preflight.image.repository=registry.example/kubectl,preflight.image.tag=v9"))
 image = next(d for d in override if d["kind"] == "Job")["spec"]["template"]["spec"]["containers"][0]["image"]
 check("the image can be overridden", image == "registry.example/kubectl:v9", image)
+
+# Gateway settings and supported Kubernetes versions (task-109).
+HOST = "console.example.com"
+INGRESS = ("--set", f"gateway.ingress.enabled=true,gateway.ingress.host={HOST}")
+DEFAULT_ORIGINS = ["http://localhost:5173", "http://localhost:8080"]
+
+
+def gateway(docs):
+    deployment = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "platform-gateway")
+    env = {e["name"]: e["value"] for e in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
+    ingress = next((d for d in docs if d["kind"] == "Ingress"), None)
+    return env, ingress
+
+
+defaults = render()
+env, ingress = gateway(defaults)
+check("default render has no Ingress or dev example and retains Secure cookies",
+      ingress is None and env["AKUMA_COOKIE_SECURE"] == "true"
+      and env["AKUMA_ALLOWED_ORIGINS"].split(",") == DEFAULT_ORIGINS
+      and "AKUMA_TRUST_PROXY_HEADERS" not in env
+      and not any(d["kind"] in {"User", "Tenant", "Namespace"} and d["metadata"]["name"] == "dev" for d in defaults))
+check("null Ingress renders like disabled", gateway(render("--set", "gateway.ingress=null")) == (env, None))
+
+env, ingress = gateway(render(*INGRESS))
+check("an exact host adds its HTTPS origin, uses the default IngressClass and keeps Secure cookies",
+      ingress["spec"]["rules"][0]["host"] == HOST and "ingressClassName" not in ingress["spec"]
+      and "tls" not in ingress["spec"] and env["AKUMA_COOKIE_SECURE"] == "true"
+      and env["AKUMA_ALLOWED_ORIGINS"].split(",") == [*DEFAULT_ORIGINS, f"https://{HOST}"]
+      and env["AKUMA_TRUST_PROXY_HEADERS"] == "true")
+env, ingress = gateway(render(*INGRESS, "--set", "gateway.ingress.className=cilium,gateway.ingress.tlsSecretName=console-tls",
+                              "--set-json", 'gateway.ingress.annotations={"example.com/proxy":"enabled"}'))
+check("className, annotations and tlsSecretName render",
+      ingress["spec"]["ingressClassName"] == "cilium"
+      and ingress["metadata"]["annotations"] == {"example.com/proxy": "enabled"}
+      and ingress["spec"]["tls"] == [{"hosts": [HOST], "secretName": "console-tls"}]
+      and env["AKUMA_COOKIE_SECURE"] == "true")
+
+legacy = [{"hosts": [HOST], "secretName": "legacy"}]
+_, ingress = gateway(render(*INGRESS, "--set-json", "gateway.ingress.tls=" + json.dumps(legacy)))
+check("legacy TLS list remains usable", ingress["spec"]["tls"] == legacy)
+env, _ = gateway(render(*INGRESS, "--set-json", "gateway.allowedOrigins=" + json.dumps([f"https://{HOST}", *DEFAULT_ORIGINS])))
+check("Ingress origin is deduplicated without reordering existing origins",
+      env["AKUMA_ALLOWED_ORIGINS"].split(",") == [f"https://{HOST}", *DEFAULT_ORIGINS])
+
+env, ingress = gateway(render(*INGRESS, "--set", "gateway.ingress.host=*.example.com"))
+check("a wildcard host remains usable without adding a wildcard origin",
+      ingress["spec"]["rules"][0]["host"] == "*.example.com"
+      and env["AKUMA_ALLOWED_ORIGINS"].split(",") == DEFAULT_ORIGINS)
+env, _ = gateway(render(*INGRESS, "--set-string", "gateway.ingress.insecureHttp=false"))
+check("string false keeps Secure cookies", env["AKUMA_COOKIE_SECURE"] == "true"
+      and env["AKUMA_ALLOWED_ORIGINS"].split(",")[-1] == f"https://{HOST}")
+env, _ = gateway(render("--set", "gateway.ingress.insecureHttp=true"))
+check("insecureHttp only takes effect with Ingress enabled", env["AKUMA_COOKIE_SECURE"] == "true")
+for flag in ("--set", "--set-string"):
+    env, ingress = gateway(render(*INGRESS, flag, "gateway.ingress.insecureHttp=true"))
+    check(f"{flag} true opts into HTTP without a Secure cookie",
+          env["AKUMA_COOKIE_SECURE"] == "false" and "tls" not in ingress["spec"]
+          and env["AKUMA_ALLOWED_ORIGINS"].split(",") == [*DEFAULT_ORIGINS, f"http://{HOST}"])
+
+
+def rejected(name, args, diagnostic):
+    result = helm("template", "test", CHART, "-n", "platform-system", *args)
+    check(name, result.returncode != 0 and diagnostic in result.stderr, result.stderr)
+
+
+rejected("enabled Ingress requires a host", ("--set", "gateway.ingress.enabled=true"), "gateway.ingress.host is required")
+for bad in ("Console.example.com", "https://example.com", "example.com:8080", "example.com/abc", "bad name", "bad..example.com", "10.0.0.1"):
+    rejected(f"invalid Ingress host {bad!r} is rejected", (*INGRESS, "--set-string", f"gateway.ingress.host={bad}"), "lowercase DNS hostname")
+rejected("insecure HTTP conflicts with tlsSecretName even with Ingress disabled",
+         ("--set", "gateway.ingress.insecureHttp=true,gateway.ingress.tlsSecretName=console-tls"), "cannot be used with gateway.ingress.tlsSecretName")
+rejected("insecure HTTP conflicts with the legacy TLS list",
+         (*INGRESS, "--set", "gateway.ingress.insecureHttp=true", "--set-json", "gateway.ingress.tls=" + json.dumps(legacy)),
+         "cannot be used with gateway.ingress.tls")
+
+with tempfile.TemporaryDirectory() as folder:
+    config = Path(folder) / "empty-kubeconfig"
+    config.touch(mode=0o600)
+    for host, http in ((HOST, False), (HOST, True), ("*.example.com", False)):
+        result = helm("install", "test", CHART, "-n", "platform-system", "--dry-run=client",
+                      "--set-string", f"gateway.ingress.host={host}",
+                      "--set", f"gateway.ingress.enabled=true,gateway.ingress.insecureHttp={str(http).lower()}",
+                      env={**os.environ, "KUBECONFIG": str(config)})
+        notes = result.stdout.partition("NOTES:")[2]
+        expected_url = f"{'http' if http else 'https'}://{host}"
+        check(f"install notes for {host} with insecureHttp={http}", result.returncode == 0
+              and ("WARNING: insecureHttp is for testing only" in notes) == http
+              and ("session cookie is `Secure`" in notes) == (not http)
+              and all(origin in notes for origin in DEFAULT_ORIGINS)
+              and ("wildcard host *.example.com" in notes and expected_url not in notes
+                   if host.startswith("*.") else "The Ingress serves " + expected_url in notes),
+              result.stderr + notes)
+
+for version in ("1.37.0", "1.38.0", "1.38.0-gke.100"):
+    preflight = next(d for d in hooks(render("--kube-version", version)) if d["kind"] == "Job")
+    image = preflight["spec"]["template"]["spec"]["containers"][0]["image"]
+    check(f"Kubernetes {version} renders with the 1.38.0 preflight image", image == "alpine/kubectl:1.38.0", image)
+rejected("Kubernetes 1.36 cannot render the chart", ("--kube-version", "1.36.0"), "kubeVersion")
 
 # The script from the rendered Job. Only the two fixed paths are redirected to a private directory;
 # everything else is executed exactly as rendered.

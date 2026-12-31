@@ -66,7 +66,8 @@ with tempfile.TemporaryDirectory() as directory:
     case("not confirmed as disposable", "install", {**given, "AKUMA_E2E_DISPOSABLE": ""}, 2, "set AKUMA_E2E_DISPOSABLE")
     case("another context confirmed as disposable", "all", {**given, "AKUMA_E2E_DISPOSABLE": "other"}, 1, "set AKUMA_E2E_DISPOSABLE")
     for name, change, text in [
-        ("Kubernetes 1.36", {"minor": "36"}, "Kubernetes 1.37 is required"),
+        ("Kubernetes 1.36", {"minor": "36"}, "Kubernetes 1.37 or 1.38 is required"),
+        ("Kubernetes 1.39", {"minor": "39"}, "Kubernetes 1.37 or 1.38 is required"),
         ("a cluster in use", {"namespaces": [*FRESH["namespaces"], "production"]}, "not fresh, it has namespaces: production"),
         ("leftover CRDs", {"customresourcedefinitions": ["users.iam.akuma.io"]}, "not fresh, it has CRDs"),
         ("a CNI without NetworkPolicy", {"daemonsets": ["kube-proxy", "kube-flannel-ds"]}, "no CNI known to enforce NetworkPolicy"),
@@ -78,13 +79,19 @@ with tempfile.TemporaryDirectory() as directory:
     case("images needs a cluster of this runner", "images", {}, 2, "only loads into the cluster made by cluster-up")
     case("an unknown command", "instal", given, 2, "unknown command")
 
-    made = case("a fresh cluster reaches a single helm install, whose failure is reported", "install", given, 1, "exit 1: fake helm stops here", calls={"kubectl", "helm"})
-    installs = [c for c in made if c[0] == "helm"]
     chart = str(Path(RUN).parents[2] / "deploy/helm/platform-suite")
-    good = len(installs) == 1 and installs[0][1:7] == ["install", "platform-suite", chart, "-n", "platform-system", "--create-namespace"] \
-        and installs[0][-4:] == ["--kubeconfig", str(config), "--kube-context", "test"] and "gateway.allowedOrigins[0]=https://localhost:9443" in installs[0]
-    problems += not good
-    print(f"{'PASS' if good else 'FAIL'} the helm command is the documented one{'' if good else f': {installs}'}")
+    for minor in ("37", "38", "38+"):
+        made = case(f"Kubernetes 1.{minor} reaches one helm install and reports its failure",
+                    "install", given, 1, "exit 1: fake helm stops here",
+                    {**FRESH, "minor": minor}, calls={"kubectl", "helm"})
+        installs = [c for c in made if c[0] == "helm"]
+        good = (len(installs) == 1
+                and installs[0][1:7] == ["install", "platform-suite", chart, "-n", "platform-system", "--create-namespace"]
+                and installs[0][-4:] == ["--kubeconfig", str(config), "--kube-context", "test"]
+                and "gateway.allowedOrigins[0]=https://localhost:9443" in installs[0]
+                and "preflight.image.tag=1.38.0" in installs[0])
+        problems += not good
+        print(f"{'PASS' if good else 'FAIL'} the helm command is the documented one for 1.{minor}{'' if good else f': {installs}'}")
 
 print(f"== guards: {problems} failed")
 sys.exit(1 if problems else 0)

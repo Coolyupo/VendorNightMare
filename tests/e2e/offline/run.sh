@@ -11,6 +11,7 @@ python3 -c 'import yaml' || { echo "error: python3 needs PyYAML" >&2; exit 2; }
 syntax() {
   bash -n run.sh
   bash -n offline/run.sh
+  bash -n ../../deploy/gcp/build-images.sh
   for file in live/*.mjs offline/*.mjs; do node --check "$file"; done
   python3 -B -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' ./*.py offline/*.py
   echo "PASS script syntax"
@@ -32,6 +33,8 @@ part rbac python3 -B rbac.py static
 part rbac-live python3 -B offline/rbac_live_test.py
 part guards python3 -B offline/guards_test.py
 part client node offline/client_test.mjs
+part examples python3 -B offline/examples_test.py
+part build-images python3 -B offline/build_images_test.py
 
 failed=0
 for i in "${!pids[@]}"; do

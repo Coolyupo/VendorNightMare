@@ -1,0 +1,56 @@
+# Disposable development example. Sign in as dev with password dev.
+# WARNING: This weak password is unsafe for production. Reapplying this file resets
+# the dev password to dev.
+#
+# Apply as a platform administrator after installation and after the initial admin
+# exists. Bootstrap skips initial admin creation if any User already exists.
+#   kubectl apply -f deploy/examples/dev-owner.yaml
+#
+# The controller creates the akuma-tenant-admins RoleBinding in dev, binding User
+# dev to the built-in admin ClusterRole only in that namespace. The separate
+# catalog deployer ServiceAccount receives an edit RoleBinding in dev.
+# This example produces no ClusterRoleBinding for dev.
+#
+# Remove from a disposable namespace only. Deleting dev also deletes all resources
+# inside that namespace. User cleanup may already have removed the password Secret.
+#   kubectl delete --ignore-not-found=true -f deploy/examples/dev-owner.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+  labels:
+    tenancy.akuma.io/tenant: dev
+---
+apiVersion: tenancy.akuma.io/v1alpha1
+kind: Tenant
+metadata:
+  name: dev
+spec:
+  displayName: Development
+  admins:
+    - kind: User
+      name: dev
+  podSecurityLevel: baseline
+  networkIsolation: true
+---
+apiVersion: v1
+kind: Secret
+data:
+  password-hash: JGFyZ29uMmlkJHY9MTkkbT0xOTQ1Nix0PTIscD0xJGc1SEdsOEk4N0ZYTEZHb2x4L3FrZlEkTldxc1l5bnV6SUQ0MWxydU1LQ2cyK0UrL3liSEFEcFlFS3pReFJIMUNIWQ==
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: akuma
+    iam.akuma.io/user: dev
+  name: user-dev
+  namespace: akuma-credentials
+type: akuma.io/credentials
+---
+apiVersion: iam.akuma.io/v1alpha1
+kind: User
+metadata:
+  name: dev
+spec:
+  displayName: Development owner
+  credentialSecretRef:
+    name: user-dev
+    namespace: akuma-credentials

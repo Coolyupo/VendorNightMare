@@ -44,6 +44,23 @@ gateway:
   allowedOrigins:
     - "http://localhost:5173"
     - "http://localhost:8080"
+  ingress:
+    # Render a networking.k8s.io/v1 Ingress for the Console.
+    enabled: false
+    # Required when enabled. Use only the hostname. An exact host automatically adds its
+    # origin to allowedOrigins. For a wildcard or a non-default port, list exact origins above.
+    host: ""
+    # Leave empty to use the cluster's default IngressClass.
+    className: ""
+    # Annotations for the chosen Ingress controller.
+    annotations: {}
+    # TLS Secret in the release namespace. Leave empty when an upstream proxy terminates TLS
+    # or use the advanced tls entries below. The automatic origin defaults to HTTPS.
+    tlsSecretName: ""
+    # Legacy Kubernetes Ingress TLS entries. tlsSecretName takes precedence.
+    tls: []
+    # Testing only: use an HTTP origin and omit the Secure cookie attribute. Incompatible with TLS.
+    insecureHttp: false
 
 # Helm pre-install check that the kube-apiserver Aggregation Layer is configured (D8).
 # Rendered only while `apiserver.enabled` is true. The image must contain `kubectl`, `/bin/sh` and
@@ -51,7 +68,7 @@ gateway:
 preflight:
   image:
     repository: alpine/kubectl
-    tag: "1.37.3"
+    tag: "1.38.0"
     pullPolicy: IfNotPresent
   # Keep below the `helm install --timeout` (5m by default) so the failure stays readable.
   activeDeadlineSeconds: 120

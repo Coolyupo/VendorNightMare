@@ -7,6 +7,7 @@ type Subscription = {
   error: (message: string) => void;
 };
 const subs = new Map<string, Subscription>();
+let nextSubscriptionId = 0;
 let socket: WebSocket | undefined,
   timer: ReturnType<typeof setTimeout> | undefined,
   delay = 500;
@@ -79,7 +80,8 @@ function stop() {
   old?.close();
 }
 export function subscribe(s: Subscription) {
-  const id = crypto.randomUUID();
+  // Watch identifiers only need to be unique within this client, including on HTTP.
+  const id = String(++nextSubscriptionId);
   subs.set(id, s);
   send(id, s);
   connect();

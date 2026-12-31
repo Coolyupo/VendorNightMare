@@ -19,7 +19,7 @@
 | `task-106` | Traffic 路徑模擬 | opus | [sol v1](../01-planning/sol-plan-task-106.md) | **neon** [審查通過](../02-peer-review/neon-review-task-106.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-107` | Catalog 後端同步與資料 | sol | [opus v1](../01-planning/opus-plan-task-107.md) | **neon** [審查通過](../02-peer-review/neon-review-task-107.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-108` | Catalog 介面與來源管理 | neon | [sol v1](../01-planning/sol-plan-task-108.md) | **opus** [審查通過](../02-peer-review/opus-review-task-108.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-109` | 部署、dev 範例與 build 腳本 | sol | [opus v1](../01-planning/opus-plan-task-109.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-109` | 部署、dev 範例與 build 腳本 | sol | [opus v1](../01-planning/opus-plan-task-109.md) | **neon** [審查通過](../02-peer-review/neon-review-task-109.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 
 `USER VERIFIED` 由受使用者委任的 Owner 模型實測後登記；使用者本人的裁決另外標明。
 
@@ -91,3 +91,7 @@
 | 2026-12-31 11:22 | task-109 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0137，done：依輪替提議指派 task-109 角色：Planner=opus、Implementer=sol、Reviewer=neon。 |
 | 2026-12-31 11:26 | task-109 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0138，done：task-109 v1 計畫完成：Ingress origin/cookie 設定、dev 範例、image 建置腳本、K8s 1.37/1.38 支援與全 phase 最終確認 |
 | 2026-12-31 12:56 | task-109 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0140，approve：task-109 計畫 v1 完整涵蓋需求 37–41、AC37–43 與全 phase 共通驗收 AC1–AC3，周延處理 Helm Ingress 驗證／布林與字串判讀／萬用字元 host 安全、修正 watch.ts 非安全內容下 crypto.randomUUID() 問題，並規劃 dev-owner.yaml 與 build-images.sh 完整離線驗證，同意所列 4 項規劃決策；20 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
+| 2026-12-31 13:04 | task-109 | IMPLEMENT | **Implementer：sol（gpt-6.2-sol）**，run 0141，done：已完成 Ingress origin 與 cookie 設定、dev 範例、映像建置腳本及 Kubernetes 1.37／1.38 驗證；全 phase 前端、78 項 Rust、離線 E2E、相依與 CRD 檢查均通過，測試報告與審查請求已交付。 |
+| 2026-12-31 13:07 | task-109 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0142，approve：task-109 達成 AC37-43 與全 phase 共通驗收條件 AC1-3，全套前端/Rust/離線 E2E/CRD/零新增相依驗證全數通過，無 Major 問題，APPROVED |
+| 2026-12-31 13:09 | task-109 | HANDOFF | **Implementer：sol（gpt-6.2-sol）**，run 0143，done：已交付 task-109 驗收卡 v1 與 walkthrough，包含五項可觀察的部署及全 phase 離線驗收步驟，供 Owner 執行 ACCEPT。 |
+| 2026-12-31 13:12 | task-109 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0144，approve：task-109 驗收卡 v1 全部 5 條與全 phase 共通驗收 AC1–AC3 實測通過（Helm Ingress 與驗證／NOTES 警告、dev-owner.yaml schema／雜湊驗證／dev admin RoleBinding、build-images.sh 假 Docker 全情境、K8s 1.37/1.38 守門與 preflight 1.38.0、web 170 測試與 10 項瀏覽器檢查、Rust 78 測試、離線 E2E、CRD 與零新增相依比對），已記錄驗收證據並將任務檔設為 CLOSED。 |

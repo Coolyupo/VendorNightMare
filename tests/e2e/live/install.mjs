@@ -1,4 +1,4 @@
-// AC1: one `helm install` on a fresh Kubernetes 1.37 cluster.
+// AC1: one `helm install` on a fresh Kubernetes 1.37 or 1.38 cluster.
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
@@ -21,7 +21,7 @@ function split(image) {
 /** Throws, before anything is written, when the cluster is unsuitable. */
 function requireFreshCluster() {
   const { serverVersion } = JSON.parse(kubectl(['version', '-o', 'json']));
-  ok(serverVersion.major === '1' && /^37\b/.test(serverVersion.minor), `Kubernetes 1.37 is required, the server is ${serverVersion.gitVersion}`);
+  ok(serverVersion.major === '1' && /^(37|38)\b/.test(serverVersion.minor), `Kubernetes 1.37 or 1.38 is required, the server is ${serverVersion.gitVersion}`);
   const foreign = get(['namespaces']).items.map(n => n.metadata.name).filter(n => !BASE_NAMESPACES.test(n));
   ok(!foreign.length, `the cluster is not fresh, it has namespaces: ${foreign.join(', ')}`);
   const crds = get(['customresourcedefinitions']).items.map(c => c.metadata.name).filter(n => n.endsWith('.akuma.io'));

@@ -67,3 +67,38 @@ it('multiplexes, relists on 410, stops denied subscriptions and logs out on 1008
     vi.unstubAllGlobals();
   }
 });
+
+it('keeps independent subscriptions without crypto.randomUUID on HTTP', async () => {
+  const send = vi.fn();
+  const socket: any = { readyState: 0, send, close: vi.fn() };
+  vi.stubGlobal('WebSocket', function () { return socket; });
+  vi.stubGlobal('crypto', {});
+  identify(null);
+  try {
+    const firstEvent = vi.fn();
+    const secondEvent = vi.fn();
+    const callbacks = { version: '', relist: async () => '', error: vi.fn() };
+    const endFirst = subscribe({ ...callbacks, path: '/api/v1/pods', event: firstEvent });
+    const endSecond = subscribe({ ...callbacks, path: '/api/v1/services', event: secondEvent });
+    socket.readyState = 1;
+    socket.onopen();
+    const [first, second] = send.mock.calls.map(([data]) => JSON.parse(data));
+    expect(first.id).toBeTruthy();
+    expect(second.id).toBeTruthy();
+    expect(first.id).not.toBe(second.id);
+
+    endFirst();
+    expect(JSON.parse(send.mock.lastCall![0])).toEqual({ action: 'unsubscribe', id: first.id });
+    const message = (id: string) => socket.onmessage({ data: JSON.stringify({ id, event: { type: 'ADDED' } }) });
+    await message(first.id);
+    await message(second.id);
+    expect(firstEvent).not.toHaveBeenCalled();
+    expect(secondEvent).toHaveBeenCalledOnce();
+    expect(socket.close).not.toHaveBeenCalled();
+    endSecond();
+    expect(socket.close).toHaveBeenCalledOnce();
+  } finally {
+    identify(null);
+    vi.unstubAllGlobals();
+  }
+});

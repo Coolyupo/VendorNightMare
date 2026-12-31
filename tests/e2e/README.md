@@ -12,14 +12,16 @@ tests/e2e/run.sh offline
 Needs `helm`, `kubectl`, `node` 22+, `openssl` and `python3` with PyYAML. It runs helm lint and template, the preflight
 script against a fake `kubectl` (configured, missing key, missing ConfigMap, access denied, unreachable, unusable Pod
 credentials) and with the real `kubectl` against a local HTTPS API, the static RBAC matrix, and self-tests of the runner,
-the client library and the fixture charts.
+the client library and the fixture charts. Offline coverage also includes Ingress origins, cookies and install notes,
+the Kubernetes 1.37/1.38 guards, the dev-owner example schema, and the Artifact Registry build script with fake tools.
+The Rust workspace tests verify the example password and the controller's namespace RoleBindings.
 
 It does **not** show that the platform works: only the commands below do.
 
 ## Against a cluster
 
 The commands modify the cluster and leave test tenants, users and namespaces behind. Use a **fresh, disposable**
-Kubernetes 1.37 cluster and throw it away afterwards. `install` refuses any other version, a cluster that is not fresh,
+Kubernetes 1.37 or 1.38 cluster and throw it away afterwards. `install` refuses any other version, a cluster that is not fresh,
 and a CNI that is not known to enforce NetworkPolicy. Your `KUBECONFIG` and current context are never used.
 
 `browser` and `catalog` also need `npm ci` in `web/` and Chromium (`npx playwright install chromium` in `web/`, or
@@ -27,7 +29,8 @@ and a CNI that is not known to enforce NetworkPolicy. Your `KUBECONFIG` and curr
 
 ### kind, created by the runner
 
-Needs `kind` with a `kindest/node:v1.37.0` image, and access to Docker.
+Needs `kind` with a `kindest/node:v1.37.0` image, and access to Docker. Both local kind configurations use 1.37
+while the official 1.38.0 node image is unavailable.
 
 ```bash
 tests/e2e/run.sh cluster-up
@@ -71,7 +74,7 @@ Run `install` first. The others can be repeated in any order. If `install` fails
 
 | Variable | Default |
 | --- | --- |
-| `AKUMA_E2E_KUBECTL_IMAGE` | `alpine/kubectl:1.37.3` (needs a shell and `grep`) |
+| `AKUMA_E2E_KUBECTL_IMAGE` | `alpine/kubectl:1.38.0` (needs a shell and `grep`) |
 | `AKUMA_E2E_BUSYBOX_IMAGE` | `busybox:1.37.0` |
 | `AKUMA_E2E_PORT` | `9443`: the Console is served at `https://localhost:<port>`; keep it the same after `install` |
 | `AKUMA_E2E_STATE` | `$TMPDIR/akuma-e2e-<uid>`, mode 0700 |

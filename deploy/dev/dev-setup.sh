@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WSL2-friendly dev helper supporting both `kind` and `kubeadm` K8s 1.37+ clusters (m8).
+# WSL2-friendly dev helper supporting both `kind` and `kubeadm` K8s 1.37 and 1.38 clusters (m8).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -59,7 +59,7 @@ case "${cmd}" in
 Usage: $0 <command>
   crdgen                            Regenerate all 9 *.akuma.io CRD YAMLs (deploy/crds & Helm chart)
   apply-crds                        Apply all 9 CRDs and wait for Established=True (kind or kubeadm)
-  kind-up                           Create a local K8s 1.37 kind cluster (deploy/dev/kind-config.yaml)
+  kind-up                           Create a local K8s 1.37 kind cluster (1.38 node image is not yet available)
   load-images [cluster]             Load dev Docker images into a kind cluster (default: akuma-dev)
   seed-alice                        Apply the Team A / alice development fixture
   set-password <username> <pass>    Create/update akuma-credentials/user-<username> with Argon2id hash

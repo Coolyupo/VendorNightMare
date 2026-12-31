@@ -1855,3 +1855,77 @@ async fn namespace_reassignment_revokes_old_tenant_rbac_even_when_policy_fails()
         "restricted"
     );
 }
+
+#[tokio::test]
+async fn dev_owner_example_grants_admin_only_in_dev_and_uses_platform_password_hash() {
+    let docs: Vec<Value> = serde_yaml_ng::Deserializer::from_str(include_str!(
+        "../../../deploy/examples/dev-owner.yaml"
+    ))
+    .map(|doc| serde::Deserialize::deserialize(doc).unwrap())
+    .collect();
+    assert_eq!(docs.len(), 4);
+    let [namespace, tenant, secret, user] = docs.try_into().unwrap();
+    let secret: Secret = serde_json::from_value(secret).unwrap();
+    let hash = extract_password_hash(&secret).unwrap();
+    assert!(verify_password("dev", &hash).unwrap());
+    assert!(!verify_password("wrong-password", &hash).unwrap());
+    let user: User = serde_json::from_value(user).unwrap();
+    let reference = user.spec.credential_secret_ref.unwrap();
+    assert_eq!(reference.name, "user-dev");
+    assert_eq!(reference.namespace, CREDENTIALS_NAMESPACE);
+
+    let cluster = FakeCluster::new();
+    cluster.seed("/api/v1/namespaces/dev", namespace);
+    cluster.seed("/apis/tenancy.akuma.io/v1alpha1/tenants/dev", tenant);
+    cluster.seed("/api/v1/namespaces/other", ns_value("other", None, None));
+    let client = cluster.client();
+    reconcile_namespace(&client, "dev").await.unwrap();
+    reconcile_namespace(&client, "other").await.unwrap();
+    reconcile_tenant(&client, "dev").await.unwrap();
+
+    let bindings_base = "/apis/rbac.authorization.k8s.io/v1/namespaces/dev/rolebindings";
+    let admins = cluster
+        .get(&format!("{bindings_base}/{RB_ADMINS}"))
+        .unwrap();
+    assert_eq!(admins["metadata"]["namespace"], "dev");
+    assert_eq!(
+        admins["roleRef"],
+        json!({ "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "admin" })
+    );
+    assert_eq!(
+        admins["subjects"],
+        json!([{ "apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "dev" }])
+    );
+    assert!(cluster
+        .get(&format!("{bindings_base}/{RB_MEMBERS}"))
+        .is_none());
+    assert!(cluster
+        .get(&format!("{bindings_base}/{RB_VIEWERS}"))
+        .is_none());
+    let deployer = cluster
+        .get(&format!("{bindings_base}/{CATALOG_DEPLOYER_SA}"))
+        .unwrap();
+    assert_eq!(deployer["roleRef"]["name"], "edit");
+    assert_eq!(
+        deployer["subjects"],
+        json!([{ "apiGroup": "", "kind": "ServiceAccount", "name": CATALOG_DEPLOYER_SA, "namespace": "dev" }])
+    );
+    assert!(cluster
+        .calls()
+        .iter()
+        .all(|call| !call.path.contains("/clusterrolebindings")));
+    let objects = cluster.objects.lock().unwrap();
+    let dev_bindings: Vec<_> = objects
+        .iter()
+        .filter(|(_, object)| {
+            object["kind"] == "RoleBinding"
+                && object["subjects"].as_array().is_some_and(|subjects| {
+                    subjects
+                        .iter()
+                        .any(|subject| subject["kind"] == "User" && subject["name"] == "dev")
+                })
+        })
+        .map(|(path, _)| path.as_str())
+        .collect();
+    assert_eq!(dev_bindings, [format!("{bindings_base}/{RB_ADMINS}")]);
+}

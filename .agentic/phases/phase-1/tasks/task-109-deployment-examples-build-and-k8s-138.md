@@ -1,7 +1,7 @@
 # Task task-109: 部署、`dev` 範例與 build 腳本
 
 - **Phase**: `phase-1`
-- **Status**: `OPEN`
+- **Status**: `CLOSED`
 - **Spec Reference**: [spec.md](../spec.md)
 - **Blueprint Reference**: [phase-1-blueprint.md](../phase-1-blueprint.md)
 - **Base Git Commit**: `e424185efe46e63d90f7ad3d6369537685ba1791`

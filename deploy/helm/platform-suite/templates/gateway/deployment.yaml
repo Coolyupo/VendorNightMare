@@ -1,3 +1,4 @@
+{{- include "platform-suite.gateway.validateIngress" . -}}
 {{- if .Values.gateway.enabled }}
 apiVersion: apps/v1
 kind: Deployment
@@ -32,7 +33,9 @@ spec:
             - name: AKUMA_LISTEN_ADDR
               value: "0.0.0.0:8080"
             - name: AKUMA_ALLOWED_ORIGINS
-              value: {{ join "," .Values.gateway.allowedOrigins | quote }}
+              value: {{ include "platform-suite.gateway.origins" . | fromJsonArray | join "," | quote }}
+            - name: AKUMA_COOKIE_SECURE
+              value: {{ ternary "false" "true" (eq (include "platform-suite.gateway.insecureHttp" .) "true") | quote }}
             {{- if and .Values.gateway.ingress .Values.gateway.ingress.enabled }}
             - name: AKUMA_TRUST_PROXY_HEADERS
               value: "true"

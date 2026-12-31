@@ -6,7 +6,7 @@ E2E="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$E2E/../.." && pwd)"
 export AKUMA_E2E_STATE="${AKUMA_E2E_STATE:-${TMPDIR:-/tmp}/akuma-e2e-$(id -u)}"
 export AKUMA_E2E_PORT="${AKUMA_E2E_PORT:-9443}"
-export AKUMA_E2E_KUBECTL_IMAGE="${AKUMA_E2E_KUBECTL_IMAGE:-alpine/kubectl:1.37.3}"
+export AKUMA_E2E_KUBECTL_IMAGE="${AKUMA_E2E_KUBECTL_IMAGE:-alpine/kubectl:1.38.0}"
 export AKUMA_E2E_BUSYBOX_IMAGE="${AKUMA_E2E_BUSYBOX_IMAGE:-busybox:1.37.0}"
 CLUSTER=akuma-e2e
 # Non-empty while a kind cluster created by this runner exists.
@@ -26,7 +26,7 @@ Disposable kind cluster (optional, see README.md for other clusters):
   images        build and pull all images and load them into that cluster
   cluster-down  delete the cluster created by cluster-up
 
-Against a disposable Kubernetes 1.37 cluster, in this order:
+Against a disposable Kubernetes 1.37 or 1.38 cluster, in this order:
   install       single `helm install` on a fresh cluster, preflight, Deployments, APIServices
   rbac          effective ServiceAccount permissions
   tenants       project visibility, admission policy, Pod Security, NetworkPolicy

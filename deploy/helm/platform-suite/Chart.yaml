@@ -4,4 +4,5 @@ description: Akuma Custom Kubernetes Management Suite (Phase 0 MVP / Stage 1)
 type: application
 version: 0.1.0
 appVersion: "0.1.0-alpha.1"
+# Supported releases are Kubernetes 1.37 and 1.38. The -0 allows vendor version suffixes.
 kubeVersion: ">=1.37.0-0"
