@@ -4,27 +4,65 @@ import { base, me, projects, passwords } from '../api/client';
 import type { Resource } from '../api/discovery';
 import { matches, type Access } from '../rbac/Can';
 import { collection, prefix } from '../api/discovery';
-const resources: Resource[] = [['', 'pods', 'Pod', true], ['apps', 'deployments', 'Deployment', true], ['demo.io', 'widgets', 'Widget', true], ['tenancy.akuma.io', 'tenants', 'Tenant', false], ['iam.akuma.io', 'users', 'User', false], ['iam.akuma.io', 'groups', 'Group', false], ['catalog.akuma.io', 'catalogtemplates', 'CatalogTemplate', false], ['catalog.akuma.io', 'catalogreleases', 'CatalogRelease', true]].map(([g, n, k, ns]) => ({
+
+const resources: Resource[] = [
+  ['', 'pods', 'Pod', true],
+  ['', 'nodes', 'Node', false],
+  ['', 'events', 'Event', true],
+  ['', 'resourcequotas', 'ResourceQuota', true],
+  ['apps', 'deployments', 'Deployment', true],
+  ['apps', 'statefulsets', 'StatefulSet', true],
+  ['apps', 'daemonsets', 'DaemonSet', true],
+  ['apps', 'replicasets', 'ReplicaSet', true],
+  ['demo.io', 'widgets', 'Widget', true],
+  ['tenancy.akuma.io', 'tenants', 'Tenant', false],
+  ['iam.akuma.io', 'users', 'User', false],
+  ['iam.akuma.io', 'groups', 'Group', false],
+  ['catalog.akuma.io', 'catalogtemplates', 'CatalogTemplate', false],
+  ['catalog.akuma.io', 'catalogreleases', 'CatalogRelease', true],
+].map(([g, n, k, ns]) => ({
   group: String(g),
   version: String(g).endsWith('akuma.io') ? 'v1alpha1' : 'v1',
   name: String(n),
   kind: String(k),
   namespaced: Boolean(ns),
-  verbs: ['get', 'list', 'watch', 'update', 'create', 'delete', 'patch']
+  verbs: ['get', 'list', 'watch', 'update', 'create', 'delete', 'patch'],
 }));
+
 const objects = new Map<string, any>();
 const teams = ['team-a', 'team-b', 'dev'];
-const credentials = new Map([['admin', 'admin'], ['alice', 'alice'], ['dev', 'dev']]);
+const credentials = new Map([
+  ['admin', 'admin'],
+  ['alice', 'alice'],
+  ['dev', 'dev'],
+]);
 let rv = 1;
 const watchers = new Set<(path: string, event: any) => void>();
-const json = (v: any, status = 200) => HttpResponse.json(v, {
-  status
-});
-const fail = (code: number, message: string) => json({
-  kind: 'Status',
-  code,
-  message
-}, code);
+
+const json = (v: any, status = 200) => HttpResponse.json(v, { status });
+const fail = (code: number, message: string) =>
+  json({ kind: 'Status', code, message }, code);
+
+function resourceByName(name: string): Resource {
+  return resources.find((r) => r.name === name)!;
+}
+
+function putObj(resourceName: string, ns: string, obj: any) {
+  const r = resourceByName(resourceName);
+  const key = collection(r, ns) + '/' + obj.metadata.name;
+  objects.set(key, {
+    kind: r.kind,
+    apiVersion: [r.group, r.version].filter(Boolean).join('/'),
+    ...obj,
+    metadata: {
+      resourceVersion: String(rv),
+      generation: 1,
+      ...(ns ? { namespace: ns } : {}),
+      ...obj.metadata,
+    },
+  });
+}
+
 const sampleNames: Record<string, string[]> = {
   users: [...credentials.keys()],
   deployments: ['frontend'],
@@ -32,364 +70,709 @@ const sampleNames: Record<string, string[]> = {
   tenants: ['team-a'],
   widgets: ['sample'],
   groups: ['developers'],
-  catalogtemplates: ['demo-1']
+  catalogtemplates: ['demo-1'],
 };
-for (const r of resources) for (const ns of r.namespaced ? teams : ['']) for (const name of sampleNames[r.name] ?? []) {
-  objects.set(collection(r, ns) + '/' + name, {
-    kind: r.kind,
-    apiVersion: [r.group, r.version].filter(Boolean).join('/'),
-    metadata: {
-      name,
-      ...(ns ? {
-        namespace: ns
-      } : {}),
-      resourceVersion: String(rv),
-      generation: 1
-    },
-    spec: r.name === 'pods' ? {
-      containers: [{
-        name: 'app'
-      }]
-    } : r.name === 'deployments' ? {
-      replicas: 2
-    } : r.name === 'catalogtemplates' ? {
-      displayName: 'Demo',
-      chart: 'demo',
-      version: '1.0.0',
-      sourceName: 'local',
-      digest: 'mock-demo',
-      description: 'Example chart for the mock Console.'
-    } : {},
-    status: {
-      phase: 'Running',
-      updatedReplicas: 2,
-      availableReplicas: 2,
-      observedGeneration: 1
+
+for (const r of resources) {
+  for (const ns of r.namespaced ? teams : ['']) {
+    for (const name of sampleNames[r.name] ?? []) {
+      putObj(r.name, ns, {
+        metadata: { name, uid: `${r.name}-${ns || 'cluster'}-${name}` },
+        spec:
+          r.name === 'pods'
+            ? {
+                nodeName: ns === 'dev' ? 'worker-2' : 'worker-1',
+                containers: [
+                  {
+                    name: 'app',
+                    resources: { requests: { cpu: '250m', memory: '256Mi' } },
+                  },
+                ],
+              }
+            : r.name === 'deployments'
+              ? { replicas: 2 }
+              : r.name === 'catalogtemplates'
+                ? {
+                    displayName: 'Demo',
+                    chart: 'demo',
+                    version: '1.0.0',
+                    sourceName: 'local',
+                    digest: 'mock-demo',
+                    description: 'Example chart for the mock Console.',
+                  }
+                : {},
+        status: {
+          phase: 'Running',
+          readyReplicas: 2,
+          updatedReplicas: 2,
+          availableReplicas: 2,
+          observedGeneration: 1,
+          conditions: [{ type: 'Ready', status: 'True' }],
+          containerStatuses: [{ name: 'app', ready: true, restartCount: 0 }],
+        },
+      });
     }
+  }
+}
+
+// Seed cluster nodes
+for (const nodeName of ['worker-1', 'worker-2']) {
+  putObj('nodes', '', {
+    metadata: { name: nodeName, uid: `node-${nodeName}` },
+    status: {
+      conditions: [{ type: 'Ready', status: 'True' }],
+      allocatable: { cpu: '4', memory: '8Gi', pods: '110' },
+    },
   });
 }
+
+// Seed kube-system core workloads & control-plane static pods
+putObj('deployments', 'kube-system', {
+  metadata: { name: 'coredns', uid: 'deploy-coredns' },
+  spec: { replicas: 2 },
+  status: { readyReplicas: 2, availableReplicas: 2, updatedReplicas: 2 },
+});
+putObj('replicasets', 'kube-system', {
+  metadata: {
+    name: 'coredns-rs1',
+    uid: 'rs-coredns-1',
+    ownerReferences: [
+      { kind: 'Deployment', name: 'coredns', uid: 'deploy-coredns', controller: true },
+    ],
+  },
+});
+for (const [idx, nodeName] of ['worker-1', 'worker-2'].entries()) {
+  putObj('pods', 'kube-system', {
+    metadata: {
+      name: `coredns-${idx}`,
+      uid: `pod-coredns-${idx}`,
+      ownerReferences: [
+        { kind: 'ReplicaSet', name: 'coredns-rs1', uid: 'rs-coredns-1', controller: true },
+      ],
+    },
+    spec: {
+      nodeName,
+      containers: [
+        { name: 'coredns', resources: { requests: { cpu: '100m', memory: '128Mi' } } },
+      ],
+    },
+    status: {
+      phase: 'Running',
+      conditions: [{ type: 'Ready', status: 'True' }],
+      containerStatuses: [{ name: 'coredns', ready: true, restartCount: idx === 0 ? 1 : 0 }],
+    },
+  });
+}
+
+putObj('daemonsets', 'kube-system', {
+  metadata: { name: 'cilium', uid: 'ds-cilium' },
+  status: { desiredNumberScheduled: 2, numberReady: 2 },
+});
+for (const [idx, nodeName] of ['worker-1', 'worker-2'].entries()) {
+  putObj('pods', 'kube-system', {
+    metadata: {
+      name: `cilium-${idx}`,
+      uid: `pod-cilium-${idx}`,
+      ownerReferences: [
+        { kind: 'DaemonSet', name: 'cilium', uid: 'ds-cilium', controller: true },
+      ],
+    },
+    spec: {
+      nodeName,
+      containers: [
+        { name: 'cilium-agent', resources: { requests: { cpu: '200m', memory: '256Mi' } } },
+      ],
+    },
+    status: {
+      phase: 'Running',
+      conditions: [{ type: 'Ready', status: 'True' }],
+      containerStatuses: [{ name: 'cilium-agent', ready: true, restartCount: 0 }],
+    },
+  });
+}
+
+for (const [comp, cpu, mem] of [
+  ['kube-apiserver', '250m', '512Mi'],
+  ['etcd', '150m', '256Mi'],
+  ['kube-controller-manager', '100m', '128Mi'],
+  ['kube-scheduler', '100m', '128Mi'],
+] as const) {
+  putObj('pods', 'kube-system', {
+    metadata: {
+      name: `${comp}-worker-1`,
+      uid: `pod-${comp}`,
+      labels: { component: comp },
+      annotations: { 'kubernetes.io/config.mirror': `mirror-${comp}` },
+    },
+    spec: {
+      nodeName: 'worker-1',
+      containers: [{ name: comp, resources: { requests: { cpu, memory: mem } } }],
+    },
+    status: {
+      phase: 'Running',
+      conditions: [{ type: 'Ready', status: 'True' }],
+      containerStatuses: [{ name: comp, ready: true, restartCount: 0 }],
+    },
+  });
+}
+
+// Seed platform-system core workloads
+for (const [name, replicas, cpu, mem] of [
+  ['platform-gateway', 2, '200m', '256Mi'],
+  ['platform-apiserver', 1, '150m', '256Mi'],
+  ['platform-controller', 1, '150m', '256Mi'],
+] as const) {
+  const deployUid = `deploy-${name}`;
+  const rsUid = `rs-${name}`;
+  putObj('deployments', 'platform-system', {
+    metadata: { name, uid: deployUid },
+    spec: { replicas },
+    status: { readyReplicas: replicas, availableReplicas: replicas, updatedReplicas: replicas },
+  });
+  putObj('replicasets', 'platform-system', {
+    metadata: {
+      name: `${name}-rs1`,
+      uid: rsUid,
+      ownerReferences: [{ kind: 'Deployment', name, uid: deployUid, controller: true }],
+    },
+  });
+  for (let i = 0; i < replicas; i++) {
+    putObj('pods', 'platform-system', {
+      metadata: {
+        name: `${name}-${i}`,
+        uid: `pod-${name}-${i}`,
+        ownerReferences: [{ kind: 'ReplicaSet', name: `${name}-rs1`, uid: rsUid, controller: true }],
+      },
+      spec: {
+        nodeName: i % 2 === 0 ? 'worker-1' : 'worker-2',
+        containers: [{ name, resources: { requests: { cpu, memory: mem } } }],
+      },
+      status: {
+        phase: 'Running',
+        conditions: [{ type: 'Ready', status: 'True' }],
+        containerStatuses: [{ name, ready: true, restartCount: 0 }],
+      },
+    });
+  }
+}
+
+// Terminated pod in dev (must be excluded from cluster capacity/usage, shown as Succeeded in dev project view)
+putObj('pods', 'dev', {
+  metadata: { name: 'dev-setup-job', uid: 'pod-dev-setup-job' },
+  spec: {
+    nodeName: 'worker-2',
+    containers: [{ name: 'setup', resources: { requests: { cpu: '2', memory: '4Gi' } } }],
+  },
+  status: {
+    phase: 'Succeeded',
+    conditions: [{ type: 'Ready', status: 'False' }],
+    containerStatuses: [{ name: 'setup', ready: false, restartCount: 0 }],
+  },
+});
+
+// ResourceQuota in dev only (team-a intentionally has none)
+putObj('resourcequotas', 'dev', {
+  metadata: { name: 'dev-quota', uid: 'quota-dev' },
+  status: {
+    used: { 'requests.cpu': '250m', 'requests.memory': '256Mi', pods: '1' },
+    hard: { 'requests.cpu': '2', 'requests.memory': '4Gi', pods: '10' },
+  },
+});
+
+// Seed cross-namespace events (24 events so the fixed-height panel overflows and scrolls)
+const seedEventNamespaces = ['kube-system', 'platform-system', 'dev', 'team-a', 'team-b'];
+for (let i = 1; i <= 24; i++) {
+  const ns = seedEventNamespaces[(i - 1) % seedEventNamespaces.length];
+  const isWarn = i % 5 === 0;
+  const ts = new Date(Date.UTC(2026, 11, 31, 7, i, 0)).toISOString();
+  putObj('events', ns, {
+    metadata: {
+      name: `event-${ns}-${i}`,
+      uid: `mock-ev-${i}`,
+      creationTimestamp: ts,
+    },
+    type: isWarn ? 'Warning' : 'Normal',
+    reason: isWarn ? 'ProbeSlow' : 'Started',
+    message: isWarn
+      ? `Readiness probe latency elevated in ${ns} (sample ${i})`
+      : `Container reconciled cleanly in ${ns} (sample ${i})`,
+    count: isWarn ? 3 : 1,
+    lastTimestamp: ts,
+    involvedObject: {
+      kind: 'Pod',
+      name: ns === 'kube-system' ? 'coredns-0' : ns === 'platform-system' ? 'platform-gateway-0' : 'frontend-0',
+      namespace: ns,
+    },
+  });
+}
+
+const podMetricsSamples: Record<string, { cpu: string; memory: string }> = {
+  'kube-system/coredns-0': { cpu: '40m', memory: '48Mi' },
+  'kube-system/coredns-1': { cpu: '35m', memory: '46Mi' },
+  'kube-system/cilium-0': { cpu: '90m', memory: '140Mi' },
+  'kube-system/cilium-1': { cpu: '85m', memory: '132Mi' },
+  'kube-system/kube-apiserver-worker-1': { cpu: '160m', memory: '320Mi' },
+  'kube-system/etcd-worker-1': { cpu: '95m', memory: '180Mi' },
+  'kube-system/kube-controller-manager-worker-1': { cpu: '45m', memory: '72Mi' },
+  'kube-system/kube-scheduler-worker-1': { cpu: '25m', memory: '48Mi' },
+  'platform-system/platform-gateway-0': { cpu: '60m', memory: '96Mi' },
+  'platform-system/platform-gateway-1': { cpu: '55m', memory: '92Mi' },
+  'platform-system/platform-apiserver-0': { cpu: '70m', memory: '110Mi' },
+  'platform-system/platform-controller-0': { cpu: '50m', memory: '84Mi' },
+  'team-a/frontend-0': { cpu: '80m', memory: '128Mi' },
+  'team-b/frontend-0': { cpu: '75m', memory: '120Mi' },
+  'dev/frontend-0': { cpu: '90m', memory: '136Mi' },
+  // Stale metrics sample for terminated pod (Overview must ignore)
+  'dev/dev-setup-job': { cpu: '500m', memory: '1Gi' },
+};
+
 function current() {
   return sessionStorage.getItem('mock.user');
 }
+
 function identity(user: string) {
   return {
     user: {
       username: user,
-      groups: user === 'admin' ? ['akuma:admins'] : user === 'dev' ? ['akuma:dev-admin'] : ['akuma:team-a-dev']
+      groups:
+        user === 'admin'
+          ? ['akuma:admins']
+          : user === 'dev'
+            ? ['akuma:dev-admin']
+            : ['akuma:team-a-dev'],
     },
-    csrfToken: sessionStorage.getItem('mock.token')
+    csrfToken: sessionStorage.getItem('mock.token'),
   };
 }
+
 function accessibleProjects(user: string) {
   return user === 'admin' ? teams : user === 'dev' ? ['dev'] : user === 'alice' ? ['team-a'] : [];
 }
+
 const readVerbs = ['get', 'list', 'watch'];
+const devWritable = new Set(['pods', 'deployments', 'widgets', 'catalogreleases']);
+
 function rules(user: string, namespace?: string) {
   if (user === 'admin') return [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }];
-  if (!namespace) return [{ apiGroups: ['catalog.akuma.io'], resources: ['catalogtemplates'], verbs: readVerbs }];
+  if (!namespace) {
+    return [{ apiGroups: ['catalog.akuma.io'], resources: ['catalogtemplates'], verbs: readVerbs }];
+  }
   if (!accessibleProjects(user).includes(namespace)) return [];
-  return resources.filter(r => r.namespaced).map(r => ({
-    apiGroups: [r.group],
-    resources: r.name === 'pods' ? ['pods', 'pods/log', ...(user === 'dev' ? ['pods/exec'] : [])]
-      : r.name === 'deployments' && user === 'dev' ? ['deployments', 'deployments/scale'] : [r.name],
-    verbs: user === 'dev' ? r.verbs : readVerbs
-  }));
+  return resources
+    .filter((r) => r.namespaced)
+    .map((r) => ({
+      apiGroups: [r.group],
+      resources:
+        r.name === 'pods'
+          ? ['pods', 'pods/log', ...(user === 'dev' ? ['pods/exec'] : [])]
+          : r.name === 'deployments' && user === 'dev'
+            ? ['deployments', 'deployments/scale']
+            : [r.name],
+      verbs: user === 'dev' && devWritable.has(r.name) ? r.verbs : readVerbs,
+    }));
 }
+
 function allowed(user: string, access: Access) {
-  return rules(user, access.namespace).some(rule => matches(rule, access));
+  return rules(user, access.namespace).some((rule) => matches(rule, access));
 }
+
 function target(path: string) {
   const namespace = path.match(/\/namespaces\/([^/]+)/)?.[1];
   for (const r of resources) {
-    if (r.namespaced && !namespace) continue;
+    if (r.namespaced && !namespace) {
+      const clusterCollection = prefix(r) + '/' + r.name;
+      if (path === clusterCollection) {
+        return {
+          r,
+          p: clusterCollection,
+          group: r.group,
+          resource: r.name,
+          namespace: undefined,
+          name: undefined,
+          subresource: undefined,
+        };
+      }
+      continue;
+    }
     const p = collection(r, namespace ?? '');
     if (path !== p && !path.startsWith(p + '/')) continue;
     const [, name, subresource] = path.slice(p.length).split('/');
-    return { r, p, group: r.group, resource: r.name, namespace: r.namespaced ? namespace : undefined, name, subresource };
+    return {
+      r,
+      p,
+      group: r.group,
+      resource: r.name,
+      namespace: r.namespaced ? namespace : undefined,
+      name,
+      subresource,
+    };
   }
 }
-const attempts = new Map<string, {
-  count: number;
-  since: number;
-}>();
-export const handlers = [http.all('/auth/:op', async ({
-  request,
-  params
-}) => {
-  const user = current();
-  if (params.op === 'login') {
-    const b = (await request.json()) as any;
-    const attempt = attempts.get(b.username);
-    if (attempt && Date.now() - attempt.since < 30000 && attempt.count >= 5) return HttpResponse.json({
-      error: 'Too many attempts'
-    }, {
-      status: 429,
-      headers: {
-        'Retry-After': '30'
-      }
-    });
-    if (!credentials.has(b.username) || credentials.get(b.username) !== b.password) {
-      const recent = attempt && Date.now() - attempt.since < 30000 ? attempt : {
-        count: 0,
-        since: Date.now()
-      };
-      recent.count++;
-      attempts.set(b.username, recent);
-      return fail(401, 'Invalid username or password');
-    }
-    attempts.delete(b.username);
-    sessionStorage.setItem('mock.user', b.username);
-    sessionStorage.setItem('mock.token', crypto.randomUUID());
-    return json(identity(b.username));
-  }
-  if (!user) return fail(401, 'Sign in required');
-  if (params.op === 'logout') {
-    if (request.headers.get('X-CSRF-Token') !== identity(user).csrfToken) return fail(403, 'CSRF token required');
-    sessionStorage.removeItem('mock.user');
-    sessionStorage.removeItem('mock.token');
-    return json({});
-  }
-  return json(identity(user));
-}), http.all(base + '/*', async ({
-  request
-}) => {
-  const url = new URL(request.url),
-    path = url.pathname.slice(base.length),
-    method = request.method,
-    user = current();
-  if (!user) return fail(401, 'Sign in required');
-  if (method !== 'GET' && request.headers.get('X-CSRF-Token') !== identity(user).csrfToken) return fail(403, 'CSRF token required');
-  const body = method === 'GET' ? {} : (await request.clone().json().catch(() => ({}))) as any;
-  if (path === projects) return json({
-    items: accessibleProjects(user).map(name => ({
-      metadata: {
-        name
-      }
-    }))
-  });
-  if (path === me) {
-    const key = 'mock.preference.' + user;
-    if (method === 'PUT') {
-      const theme = localStorage.getItem(key) === null ? 'dark' : 'system';
-      localStorage.setItem(key, JSON.stringify({ theme, ...body.preference }));
-    }
-    return json({
-      username: user,
-      preference: JSON.parse(localStorage.getItem(key) || '{"theme":"dark"}')
-    });
-  }
-  if (path === passwords) {
-    const s = body.spec;
-    if (s.username === user ? credentials.get(user) !== s.currentPassword : user !== 'admin') return fail(403, 'Password change denied');
-    credentials.set(s.username, s.newPassword);
-    return json({
-      status: 'Success'
-    }, 201);
-  }
-  if (path.endsWith('/selfsubjectaccessreviews')) return json({
-    status: {
-      allowed: allowed(user, body.spec.resourceAttributes)
-    }
-  });
-  if (path.endsWith('/selfsubjectrulesreviews')) return json({
-    status: {
-      resourceRules: rules(user, body.spec.namespace)
-    }
-  });
-  if (path === '/apis' || path === '/api') {
-    const groups = [...new Set(resources.filter(r => !!r.group === (path === '/apis')).map(r => r.group))];
-    if (request.headers.get('accept')?.includes('APIGroupDiscoveryList')) return json({
-      kind: 'APIGroupDiscoveryList',
-      items: groups.map(group => ({
-        metadata: {
-          name: group
-        },
-        versions: [{
-          version: resources.find(r => r.group === group)!.version,
-          resources: resources.filter(r => r.group === group).map(r => ({
-            resource: r.name,
-            responseKind: {
-              kind: r.kind
-            },
-            scope: r.namespaced ? 'Namespaced' : 'Cluster',
-            verbs: r.verbs
-          }))
-        }]
-      }))
-    });
-    return json({
-      groups: groups.map(g => ({
-        versions: [{
-          groupVersion: g + '/' + resources.find(r => r.group === g)!.version
-        }]
-      })),
-      versions: ['v1']
-    });
-  }
-  const group = resources.filter(r => prefix(r) === path);
-  if (group.length) return json({
-    resources: group
-  });
-  if (path === '/openapi/v3') return json({
-    paths: Object.fromEntries(resources.map(r => [prefix(r).slice(1), {
-      serverRelativeURL: '/openapi/v3' + prefix(r)
-    }]))
-  });
-  if (path.startsWith('/openapi/v3/')) return json({
-    openapi: '3.0.0',
-    paths: {}
-  });
-  const match = target(path);
-  if (match) {
-    const { r, p, name, subresource: sub } = match;
-    const verb = method === 'GET' ? (name ? 'get' : 'list') : ({ POST: 'create', PUT: 'update', PATCH: 'patch', DELETE: 'delete' } as Record<string, string>)[method];
-    if (!verb || !allowed(user, { ...match, verb })) return fail(403, 'Access denied');
-    if (sub === 'log') {
-      let timer: ReturnType<typeof setInterval>;
-      const stream = new ReadableStream({
-        start(c) {
-          const tick = () => c.enqueue(new TextEncoder().encode(new Date().toISOString() + ' Request completed\n'));
-          tick();
-          timer = setInterval(tick, 750);
-          request.signal.addEventListener('abort', () => clearInterval(timer));
-        },
-        cancel() {
-          clearInterval(timer);
-        }
-      });
-      return new HttpResponse(stream);
-    }
-    const key = p + '/' + (name || body.metadata?.name),
-      existing = objects.get(key);
-    if (method === 'GET' && !name) {
-      const items = [...objects.entries()].filter(([k]) => k.startsWith(p + '/')).map(([, o]) => o);
-      return json(request.headers.get('accept')?.includes('as=Table') ? {
-        kind: 'Table',
-        metadata: {
-          resourceVersion: String(rv)
-        },
-        columnDefinitions: [{
-          name: 'Name'
-        }, {
-          name: 'Version'
-        }],
-        rows: items.map(o => ({
-          cells: [o.metadata.name, o.metadata.resourceVersion],
-          object: o
-        }))
-      } : {
-        items,
-        metadata: {
-          resourceVersion: String(rv)
-        }
-      });
-    }
-    if (method === 'GET') return existing ? json(existing) : fail(404, 'Not found');
-    if (method === 'POST' && existing || method === 'PUT' && existing?.metadata.resourceVersion !== body.metadata?.resourceVersion) return fail(409, 'Conflict: reload the object before saving');
-    if (method !== 'POST' && !existing) return fail(404, 'Not found');
-    if (method === 'POST' && !/^[a-z0-9][-a-z0-9.]*$/.test(body.metadata?.name || '')) return fail(422, 'Invalid name');
-    const obj = method === 'DELETE' ? existing : method === 'PATCH' ? {
-      ...existing,
-      spec: {
-        ...existing.spec,
-        ...body.spec
-      }
-    } : body;
-    obj.metadata.resourceVersion = String(++rv);
-    if (method === 'DELETE') {
-      objects.delete(key);
-      if (r.name === 'users') credentials.delete(name);
-    } else objects.set(key, obj);
-    watchers.forEach(fn => fn(p, {
-      type: method === 'DELETE' ? 'DELETED' : method === 'POST' ? 'ADDED' : 'MODIFIED',
-      object: obj
-    }));
-    return json(obj, method === 'POST' ? 201 : 200);
-  }
-  return fail(404, 'Unknown resource');
-}), ws.link(location.origin.replace(/^http/, 'ws') + '/ws/watch').addEventListener('connection', ({
-  client
-}) => {
-  const subs = new Map<string, string>();
-  client.addEventListener('message', e => {
-    const m = JSON.parse(String(e.data));
-    if (m.action === 'unsubscribe') {
-      subs.delete(m.id);
-      return;
-    }
+
+const attempts = new Map<string, { count: number; since: number }>();
+
+export const handlers = [
+  http.all('/auth/:op', async ({ request, params }) => {
     const user = current();
-    if (!user) {
+    if (params.op === 'login') {
+      const b = (await request.json()) as any;
+      const attempt = attempts.get(b.username);
+      if (attempt && Date.now() - attempt.since < 30000 && attempt.count >= 5)
+        return HttpResponse.json(
+          { error: 'Too many attempts' },
+          { status: 429, headers: { 'Retry-After': '30' } },
+        );
+      if (!credentials.has(b.username) || credentials.get(b.username) !== b.password) {
+        const recent =
+          attempt && Date.now() - attempt.since < 30000 ? attempt : { count: 0, since: Date.now() };
+        recent.count++;
+        attempts.set(b.username, recent);
+        return fail(401, 'Invalid username or password');
+      }
+      attempts.delete(b.username);
+      sessionStorage.setItem('mock.user', b.username);
+      sessionStorage.setItem('mock.token', crypto.randomUUID());
+      return json(identity(b.username));
+    }
+    if (!user) return fail(401, 'Sign in required');
+    if (params.op === 'logout') {
+      if (request.headers.get('X-CSRF-Token') !== identity(user).csrfToken)
+        return fail(403, 'CSRF token required');
+      sessionStorage.removeItem('mock.user');
+      sessionStorage.removeItem('mock.token');
+      return json({});
+    }
+    return json(identity(user));
+  }),
+  http.all(base + '/*', async ({ request }) => {
+    const url = new URL(request.url),
+      path = url.pathname.slice(base.length),
+      method = request.method,
+      user = current();
+    if (!user) return fail(401, 'Sign in required');
+    if (method !== 'GET' && request.headers.get('X-CSRF-Token') !== identity(user).csrfToken)
+      return fail(403, 'CSRF token required');
+    const body = method === 'GET' ? {} : ((await request.clone().json().catch(() => ({}))) as any);
+    if (path === '/version' && method === 'GET') {
+      return json({
+        major: '1',
+        minor: '37',
+        gitVersion: 'v1.37.0',
+        platform: 'linux/amd64',
+      });
+    }
+    if (path === '/apis/metrics.k8s.io/v1beta1/nodes' && method === 'GET') {
+      if (!allowed(user, { group: 'metrics.k8s.io', resource: 'nodes', verb: 'list' }))
+        return fail(403, 'Access denied');
+      return json({
+        kind: 'NodeMetricsList',
+        apiVersion: 'metrics.k8s.io/v1beta1',
+        items: [
+          { metadata: { name: 'worker-1' }, usage: { cpu: '650m', memory: '1120Mi' } },
+          { metadata: { name: 'worker-2' }, usage: { cpu: '380m', memory: '680Mi' } },
+        ],
+      });
+    }
+    const podMetricsMatch = path.match(
+      /^\/apis\/metrics\.k8s\.io\/v1beta1(?:\/namespaces\/([^/]+))?\/pods$/,
+    );
+    if (podMetricsMatch && method === 'GET') {
+      const ns = podMetricsMatch[1];
+      if (
+        !allowed(user, {
+          group: 'metrics.k8s.io',
+          resource: 'pods',
+          namespace: ns,
+          verb: 'list',
+        })
+      ) {
+        return fail(403, 'Access denied');
+      }
+      const items = Object.entries(podMetricsSamples)
+        .filter(([key]) => !ns || key.startsWith(`${ns}/`))
+        .map(([key, usage]) => {
+          const [podNs, podName] = key.split('/');
+          return {
+            metadata: { name: podName, namespace: podNs },
+            containers: [{ name: 'main', usage }],
+          };
+        });
+      return json({
+        kind: 'PodMetricsList',
+        apiVersion: 'metrics.k8s.io/v1beta1',
+        items,
+      });
+    }
+    if (path === projects)
+      return json({
+        items: accessibleProjects(user).map((name) => ({ metadata: { name } })),
+      });
+    if (path === me) {
+      const key = 'mock.preference.' + user;
+      if (method === 'PUT') {
+        const theme = localStorage.getItem(key) === null ? 'dark' : 'system';
+        localStorage.setItem(key, JSON.stringify({ theme, ...body.preference }));
+      }
+      return json({
+        username: user,
+        preference: JSON.parse(localStorage.getItem(key) || '{"theme":"dark"}'),
+      });
+    }
+    if (path === passwords) {
+      const s = body.spec;
+      if (s.username === user ? credentials.get(user) !== s.currentPassword : user !== 'admin')
+        return fail(403, 'Password change denied');
+      credentials.set(s.username, s.newPassword);
+      return json({ status: 'Success' }, 201);
+    }
+    if (path.endsWith('/selfsubjectaccessreviews'))
+      return json({
+        status: { allowed: allowed(user, body.spec.resourceAttributes) },
+      });
+    if (path.endsWith('/selfsubjectrulesreviews'))
+      return json({
+        status: { resourceRules: rules(user, body.spec.namespace) },
+      });
+    if (path === '/apis' || path === '/api') {
+      const groups = [
+        ...new Set(resources.filter((r) => !!r.group === (path === '/apis')).map((r) => r.group)),
+      ];
+      if (request.headers.get('accept')?.includes('APIGroupDiscoveryList'))
+        return json({
+          kind: 'APIGroupDiscoveryList',
+          items: groups.map((group) => ({
+            metadata: { name: group },
+            versions: [
+              {
+                version: resources.find((r) => r.group === group)!.version,
+                resources: resources
+                  .filter((r) => r.group === group)
+                  .map((r) => ({
+                    resource: r.name,
+                    responseKind: { kind: r.kind },
+                    scope: r.namespaced ? 'Namespaced' : 'Cluster',
+                    verbs: r.verbs,
+                  })),
+              },
+            ],
+          })),
+        });
+      return json({
+        groups: groups.map((g) => ({
+          versions: [{ groupVersion: g + '/' + resources.find((r) => r.group === g)!.version }],
+        })),
+        versions: ['v1'],
+      });
+    }
+    const group = resources.filter((r) => prefix(r) === path);
+    if (group.length) return json({ resources: group });
+    if (path === '/openapi/v3')
+      return json({
+        paths: Object.fromEntries(
+          resources.map((r) => [
+            prefix(r).slice(1),
+            { serverRelativeURL: '/openapi/v3' + prefix(r) },
+          ]),
+        ),
+      });
+    if (path.startsWith('/openapi/v3/')) return json({ openapi: '3.0.0', paths: {} });
+    const match = target(path);
+    if (match) {
+      const { r, p, name, subresource: sub, namespace } = match;
+      const verb =
+        method === 'GET'
+          ? name
+            ? 'get'
+            : 'list'
+          : ({ POST: 'create', PUT: 'update', PATCH: 'patch', DELETE: 'delete' } as Record<
+              string,
+              string
+            >)[method];
+      if (!verb || !allowed(user, { ...match, verb })) return fail(403, 'Access denied');
+      if (sub === 'log') {
+        let timer: ReturnType<typeof setInterval>;
+        const stream = new ReadableStream({
+          start(c) {
+            const tick = () =>
+              c.enqueue(new TextEncoder().encode(new Date().toISOString() + ' Request completed\n'));
+            tick();
+            timer = setInterval(tick, 750);
+            request.signal.addEventListener('abort', () => clearInterval(timer));
+          },
+          cancel() {
+            clearInterval(timer);
+          },
+        });
+        return new HttpResponse(stream);
+      }
+      const key = p + '/' + (name || body.metadata?.name),
+        existing = objects.get(key);
+      if (method === 'GET' && !name) {
+        const items =
+          r.namespaced && !namespace
+            ? [...objects.entries()]
+                .filter(([k]) => {
+                  const pref = prefix(r) + '/namespaces/';
+                  if (!k.startsWith(pref)) return false;
+                  const rest = k.slice(pref.length).split('/');
+                  return rest.length === 3 && rest[1] === r.name;
+                })
+                .map(([, o]) => o)
+            : [...objects.entries()].filter(([k]) => k.startsWith(p + '/')).map(([, o]) => o);
+        return json(
+          request.headers.get('accept')?.includes('as=Table')
+            ? {
+                kind: 'Table',
+                metadata: { resourceVersion: String(rv) },
+                columnDefinitions: [{ name: 'Name' }, { name: 'Version' }],
+                rows: items.map((o) => ({
+                  cells: [o.metadata.name, o.metadata.resourceVersion],
+                  object: o,
+                })),
+              }
+            : { items, metadata: { resourceVersion: String(rv) } },
+        );
+      }
+      if (method === 'GET') return existing ? json(existing) : fail(404, 'Not found');
+      if (
+        (method === 'POST' && existing) ||
+        (method === 'PUT' && existing?.metadata.resourceVersion !== body.metadata?.resourceVersion)
+      )
+        return fail(409, 'Conflict: reload the object before saving');
+      if (method !== 'POST' && !existing) return fail(404, 'Not found');
+      if (method === 'POST' && !/^[a-z0-9][-a-z0-9.]*$/.test(body.metadata?.name || ''))
+        return fail(422, 'Invalid name');
+      const obj =
+        method === 'DELETE'
+          ? existing
+          : method === 'PATCH'
+            ? { ...existing, spec: { ...existing.spec, ...body.spec } }
+            : body;
+      obj.metadata.resourceVersion = String(++rv);
+      if (method === 'DELETE') {
+        objects.delete(key);
+        if (r.name === 'users' && name) credentials.delete(name);
+      } else objects.set(key, obj);
+      watchers.forEach((fn) =>
+        fn(p, {
+          type: method === 'DELETE' ? 'DELETED' : method === 'POST' ? 'ADDED' : 'MODIFIED',
+          object: obj,
+        }),
+      );
+      return json(obj, method === 'POST' ? 201 : 200);
+    }
+    return fail(404, 'Unknown resource');
+  }),
+  ws.link(location.origin.replace(/^http/, 'ws') + '/ws/watch').addEventListener('connection', ({ client }) => {
+    const subs = new Map<string, string>();
+    client.addEventListener('message', (e) => {
+      const m = JSON.parse(String(e.data));
+      if (m.action === 'unsubscribe') {
+        subs.delete(m.id);
+        return;
+      }
+      const user = current();
+      if (!user) {
+        client.close(1008);
+        return;
+      }
+      const resource = target(m.path);
+      if (!resource || resource.name || !allowed(user, { ...resource, verb: 'watch' })) {
+        client.send(
+          JSON.stringify({
+            id: m.id,
+            event: { type: 'ERROR', object: { code: 403, message: 'Access denied' } },
+          }),
+        );
+        return;
+      }
+      if (m.resourceVersion && Number(m.resourceVersion) < rv) {
+        client.send(JSON.stringify({ id: m.id, event: { type: 'ERROR', object: { code: 410 } } }));
+        return;
+      }
+      subs.set(m.id, m.path);
+    });
+    const notify = (path: string, event: any) => {
+      for (const [id, p] of subs) if (path === p) client.send(JSON.stringify({ id, event }));
+    };
+    watchers.add(notify);
+    client.addEventListener('close', () => watchers.delete(notify));
+  }),
+  ws.link(location.origin.replace(/^http/, 'ws') + base + '/*/exec').addEventListener('connection', ({ client }) => {
+    const user = current();
+    const resource = target(new URL(client.url).pathname.slice(base.length));
+    if (
+      !user ||
+      !resource ||
+      resource.resource !== 'pods' ||
+      resource.subresource !== 'exec' ||
+      !allowed(user, { ...resource, verb: 'create' })
+    ) {
       client.close(1008);
       return;
     }
-    const resource = target(m.path);
-    if (!resource || resource.name || !allowed(user, { ...resource, verb: 'watch' })) {
-      client.send(JSON.stringify({
-        id: m.id,
-        event: {
-          type: 'ERROR',
-          object: {
-            code: 403,
-            message: 'Access denied'
+    let line = '';
+    client.send(Uint8Array.from([1, ...new TextEncoder().encode('Mock terminal\r\n$ ')]));
+    client.addEventListener('message', async (e) => {
+      const bytes = new Uint8Array(
+        e.data instanceof Blob ? await e.data.arrayBuffer() : (e.data as ArrayBuffer),
+      );
+      if (bytes[0] === 0) {
+        const input = new TextDecoder().decode(bytes.slice(1));
+        let output = '';
+        for (const key of input) {
+          if (key === '\r' || key === '\n') {
+            const command = line.trim();
+            output +=
+              '\r\n' +
+              (command.startsWith('echo ')
+                ? command.slice(5)
+                : command === 'pwd'
+                  ? '/app'
+                  : command
+                    ? 'Command unavailable in mock terminal'
+                    : '') +
+              '\r\n$ ';
+            line = '';
+          } else {
+            line += key;
+            output += key;
           }
         }
-      }));
-      return;
-    }
-    if (m.resourceVersion && Number(m.resourceVersion) < rv) {
-      client.send(JSON.stringify({
-        id: m.id,
-        event: {
-          type: 'ERROR',
-          object: {
-            code: 410
-          }
-        }
-      }));
-      return;
-    }
-    subs.set(m.id, m.path);
-  });
-  const notify = (path: string, event: any) => {
-    for (const [id, p] of subs) if (path === p) client.send(JSON.stringify({
-      id,
-      event
-    }));
-  };
-  watchers.add(notify);
-  client.addEventListener('close', () => watchers.delete(notify));
-}), ws.link(location.origin.replace(/^http/, 'ws') + base + '/*/exec').addEventListener('connection', ({
-  client
-}) => {
-  const user = current();
-  const resource = target(new URL(client.url).pathname.slice(base.length));
-  if (!user || !resource || resource.resource !== 'pods' || resource.subresource !== 'exec' || !allowed(user, { ...resource, verb: 'create' })) {
-    client.close(1008);
-    return;
-  }
-  let line = '';
-  client.send(Uint8Array.from([1, ...new TextEncoder().encode('Mock terminal\r\n$ ')]));
-  client.addEventListener('message', async e => {
-    const bytes = new Uint8Array(e.data instanceof Blob ? await e.data.arrayBuffer() : e.data as ArrayBuffer);
-    if (bytes[0] === 0) {
-      const input = new TextDecoder().decode(bytes.slice(1));
-      let output = '';
-      for (const key of input) {
-        if (key === '\r' || key === '\n') {
-          const command = line.trim();
-          output += '\r\n' + (command.startsWith('echo ') ? command.slice(5) : command === 'pwd' ? '/app' : command ? 'Command unavailable in mock terminal' : '') + '\r\n$ ';
-          line = '';
-        } else {
-          line += key;
-          output += key;
-        }
+        client.send(Uint8Array.from([1, ...new TextEncoder().encode(output)]));
       }
-      client.send(Uint8Array.from([1, ...new TextEncoder().encode(output)]));
-    }
-  });
-})];
+    });
+  }),
+];
+
 export async function start() {
-  await setupWorker(...handlers).start({
-    onUnhandledRequest: 'bypass'
-  });
+  (window as any).__akumaMock = {
+    addEvent(event: {
+      uid: string;
+      name: string;
+      namespace: string;
+      type?: string;
+      reason?: string;
+      message: string;
+      timestamp?: string;
+      objectKind?: string;
+      objectName?: string;
+    }) {
+      const ts = event.timestamp || new Date().toISOString();
+      putObj('events', event.namespace, {
+        metadata: { name: event.name, uid: event.uid, creationTimestamp: ts },
+        type: event.type || 'Normal',
+        reason: event.reason || 'Updated',
+        message: event.message,
+        count: 1,
+        lastTimestamp: ts,
+        involvedObject: {
+          kind: event.objectKind || 'Pod',
+          name: event.objectName || 'frontend-0',
+          namespace: event.namespace,
+        },
+      });
+    },
+  };
+  await setupWorker(...handlers).start({ onUnhandledRequest: 'bypass' });
 }

@@ -12,7 +12,7 @@
 | Task ID | 名稱 | 執行 | Plan | Reviewer | Status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | `task-101` | M3 設計基礎與導覽 | sol | [opus v1](../01-planning/opus-plan-task-101.md) | **neon** [審查通過](../02-peer-review/neon-review-task-101.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** [審查通過](../02-peer-review/opus-review-task-102.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -38,3 +38,7 @@
 | 2026-12-31 08:33 | task-102 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0084，done：依輪替提議指派 task-102 角色：Planner=sol、Implementer=neon、Reviewer=opus。 |
 | 2026-12-31 08:36 | task-102 | PLAN | **Planner：sol（gpt-6.2-sol）**，run 0085，done：task-102 計畫 v1 完成，涵蓋 Overview 權限分流、服務健康與容量、可替換 MetricsProvider、共用事件面板及離線驗收。 |
 | 2026-12-31 08:37 | task-102 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0086，approve：task-102 計畫 v1 完整涵蓋需求 9–16、共用 EventsPanel 與 MetricsProvider 契約及 AC10–AC16，嚴格以 Node SSAR 分流避免權限洩漏與錯誤，15 個 Target Files 與計畫完全一致且驗收條件可觀察，核可通過。 |
+| 2026-12-31 08:50 | task-102 | IMPLEMENT | **Implementer：neon（gemini-4-neon-high）**，run 0087，done：完成 task-102 Overview、MetricsProvider 與共用 EventsPanel 實作與驗證（lint/typecheck/56 tests/build/browser-check 全過） |
+| 2026-12-31 08:52 | task-102 | CODE_REVIEW | **Reviewer：opus（claude-opus-5-6）**，run 0088，approve：無 Major；AC1、AC10–AC16 皆有測試佐證，lint/typecheck/test/build/check:browser 重跑全數通過；3 項 Minor 不阻擋 |
+| 2026-12-31 08:53 | task-102 | HANDOFF | **Implementer：neon（gemini-4-neon-high）**，run 0089，done：完成 task-102 驗收卡 v1 與 walkthrough 交接文件（未改動產品檔案） |
+| 2026-12-31 08:55 | task-102 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0090，approve：task-102 驗收卡 v1 全部 4 條實測通過（叢集視圖與 1440px/390px 截圖、健康狀態邊界與手算容量及 MetricsProvider 降級／替換、dev/alice 專案視圖與零叢集請求隔離、600 筆事件截斷與捲動錨點及 30 秒輪詢與全站檢查），已記錄驗收證據並將任務檔設為 CLOSED。 |

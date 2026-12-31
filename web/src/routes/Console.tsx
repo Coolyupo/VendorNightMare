@@ -5,6 +5,7 @@ import { session, identify, api, projects, preference, me, password } from '../a
 import { discover } from '../api/discovery';
 import { Resources } from '../features/Resources';
 import { Catalog } from '../features/catalog/Catalog';
+import { Overview } from '../features/overview/Overview';
 import { Sidebar, pages, adminPages, route } from '../layouts/Sidebar';
 import { AccountMenu } from '../layouts/AccountMenu';
 import { Icon } from '../components/Icon';
@@ -104,7 +105,7 @@ function Workspace({ username }: { username: string }) {
 
   function content() {
     if (adminPage && !admin) return <section>Access denied</section>;
-    if (page === 'Overview') return <section><p>Cluster summary is not available yet.</p></section>;
+    if (page === 'Overview') return <Overview namespace={namespace} username={username} />;
     if (page === 'Traffic') return <section><p>Traffic visualization is not available yet.</p></section>;
     if (page === 'Catalog') return <Catalog key={namespace} ns={namespace || ''} />;
     if (page === 'Settings') return <section>

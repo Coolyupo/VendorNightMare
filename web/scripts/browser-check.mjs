@@ -210,6 +210,11 @@ async function appearance(page, origin, width) {
     }
     for (const name of names) {
       await selectPage(page, name);
+      if (name === 'Overview') {
+        await page.getByText('v1.37.0', { exact: true }).waitFor();
+        await page.getByText('coredns', { exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Cluster events list' }).waitFor();
+      }
       if (name === 'Workloads' || name === 'Explorer') await page.getByRole('table').waitFor();
       if (name === 'Catalog') await page.getByText('Demo', { exact: true }).waitFor();
       await snap(theme, name);
@@ -233,6 +238,67 @@ async function appearance(page, origin, width) {
 
   if (width === 1440) {
     await sourceColors(page);
+
+    // Verify Overview cluster content, wheel scrolling, scroll anchoring on refresh, and Warning filter
+    await selectPage(page, 'Overview');
+    await page.getByText('v1.37.0', { exact: true }).waitFor();
+    await page.getByText('platform-gateway', { exact: true }).waitFor();
+    const eventsRegion = page.getByRole('region', { name: 'Cluster events list' });
+    await eventsRegion.waitFor();
+    assert.ok(await eventsRegion.getByRole('columnheader', { name: 'Namespace' }).isVisible());
+    await eventsRegion.scrollIntoViewIfNeeded();
+    const box = await eventsRegion.boundingBox();
+    assert.ok(box && box.height > 0);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 220);
+    await page.waitForFunction(node => node.scrollTop > 0, await eventsRegion.elementHandle());
+    await noPageOverflow(page, '1440-overview-after-wheel');
+
+    const anchorBefore = await eventsRegion.evaluate(container => {
+      const cRect = container.getBoundingClientRect();
+      const thead = container.querySelector('thead');
+      const headerHeight = thead ? thead.getBoundingClientRect().height : 0;
+      const rows = Array.from(container.querySelectorAll('tbody tr[data-event-id]'));
+      const first = rows.find(row => row.getBoundingClientRect().bottom > cRect.top + headerHeight);
+      return first ? { id: first.dataset.eventId, top: first.getBoundingClientRect().top - cRect.top } : null;
+    });
+    assert.ok(anchorBefore && anchorBefore.id, 'Expected a visible anchor row after wheel scroll');
+
+    await page.evaluate(() => {
+      window.__akumaMock.addEvent({
+        uid: 'browser-polled-ev-1',
+        name: 'browser-polled-ev-1',
+        namespace: 'platform-system',
+        type: 'Warning',
+        reason: 'LivePollCheck',
+        message: 'Injected event during browser scroll anchor check',
+        timestamp: '2026-12-31T08:59:59Z',
+      });
+    });
+    const eventsRefreshed = page.waitForResponse(
+      r => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/api/v1/events'),
+    );
+    await byName(page, 'button', 'Refresh').click();
+    await eventsRefreshed;
+    await page.locator('tr[data-event-id="browser-polled-ev-1"]').waitFor({ state: 'attached' });
+
+    const anchorAfter = await eventsRegion.evaluate((container, id) => {
+      const cRect = container.getBoundingClientRect();
+      const row = container.querySelector(`tbody tr[data-event-id="${id}"]`);
+      return row ? row.getBoundingClientRect().top - cRect.top : null;
+    }, anchorBefore.id);
+    assert.ok(
+      anchorAfter !== null && Math.abs(anchorAfter - anchorBefore.top) <= 2,
+      `Scroll anchor drifted: before=${anchorBefore.top}, after=${anchorAfter}`,
+    );
+
+    const warnBtn = byName(page, 'button', 'Warnings only');
+    await warnBtn.click();
+    assert.equal(await warnBtn.getAttribute('aria-pressed'), 'true');
+    const visibleBadges = await eventsRegion.locator('tbody .events-badge').allTextContents();
+    assert.ok(visibleBadges.length > 0 && visibleBadges.every(text => text.trim() === 'Warning'));
+    await warnBtn.click();
+
     for (const name of adminItems.slice(0, 3)) {
       await account(page, 'admin').click();
       await menuItem(page, name).click();
@@ -279,6 +345,10 @@ async function appearance(page, origin, width) {
     await login(page, 'dev');
     await themeIs(page, 'dark');
     await heading(page, 'Overview').waitFor();
+    await page.getByText('Project: dev', { exact: true }).waitFor();
+    await page.getByText('dev-quota', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Core services', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('kube-system', { exact: true }).count(), 0);
     const project = page.getByLabel('Project', { exact: true });
     await project.locator('option').first().waitFor({ state: 'attached' });
     assert.deepEqual(await project.locator('option').allTextContents(), ['dev']);
@@ -291,7 +361,7 @@ async function appearance(page, origin, width) {
     await page.goto(origin + '/admin/users');
     await page.getByText('Access denied', { exact: true }).waitFor();
     await selectPage(page, 'Workloads');
-    await byName(page, 'button', 'Terminal').click();
+    await page.getByRole('row').filter({ hasText: 'frontend-0' }).getByRole('button', { name: 'Terminal', exact: true }).click();
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type('echo dev-session');
     await page.keyboard.press('Enter');
@@ -415,6 +485,8 @@ async function resourceWorkflow(page, origin) {
   await signOut(page, 'admin');
   await login(page, 'alice');
   await heading(page, 'Overview').waitFor();
+  await page.getByText('Project: team-a', { exact: true }).waitFor();
+  await page.getByText('No ResourceQuota configured for this project.', { exact: true }).waitFor();
   const project = page.getByLabel('Project', {exact: true});
   await project.locator('option', {hasText: /^team-a$/}).waitFor({state: 'attached'});
   assert.deepEqual(await project.locator('option').allTextContents(), ['team-a']);

@@ -13,6 +13,7 @@ function setup(pathname: string) {
     if (url.endsWith('/projects')) return Response.json({items: [{metadata: {name: 'team-a'}}]});
     if (url.endsWith('/me')) return Response.json({preference: {theme: 'system'}});
     if (url.endsWith('/selfsubjectaccessreviews')) return Response.json({status: {allowed: false}});
+    if (url.includes('/namespaces/team-a/')) return Response.json({items: []});
     return Response.json({kind: 'APIGroupDiscoveryList', items: []});
   });
   vi.stubGlobal('fetch', fetch);
@@ -38,12 +39,21 @@ it('shows access denied when alice opens the users URL directly', async () => {
   } finally { reset(); }
 });
 
-it('opens Overview at the root without fetching workload lists', async () => {
+it('opens Overview at the root scoped strictly to the selected project for non-node users', async () => {
   const fetch = setup('/');
   try {
     expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
     expect(within(nav).getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
-    expect(fetch.mock.calls.some(([url]) => /\/(pods|deployments)$/.test(url))).toBe(false);
+    expect(await screen.findByText('Project: team-a')).toBeTruthy();
+    expect(await screen.findByText('No ResourceQuota configured for this project.')).toBeTruthy();
+    const urls = fetch.mock.calls.map(([url]) => String(url));
+    expect(urls.some(url => url.endsWith('/namespaces/team-a/pods'))).toBe(true);
+    expect(urls.some(url => url.endsWith('/namespaces/team-a/deployments'))).toBe(true);
+    expect(urls.some(url => url.endsWith('/version'))).toBe(false);
+    expect(urls.some(url => url.endsWith('/api/v1/nodes'))).toBe(false);
+    expect(urls.some(url => url.endsWith('/api/v1/pods'))).toBe(false);
+    expect(urls.some(url => url.endsWith('/api/v1/events'))).toBe(false);
+    expect(urls.some(url => /\/namespaces\/(team-b|dev|kube-system|platform-system)\//.test(url))).toBe(false);
   } finally { reset(); }
 });
