@@ -17,7 +17,7 @@
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** [審查通過](../02-peer-review/neon-review-task-104.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** [審查通過](../02-peer-review/sol-review-task-105-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-106` | Traffic 路徑模擬 | opus | [sol v1](../01-planning/sol-plan-task-106.md) | **neon** [審查通過](../02-peer-review/neon-review-task-106.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-107` | Catalog 後端同步與資料 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-107` | Catalog 後端同步與資料 | sol | [opus v1](../01-planning/opus-plan-task-107.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-108` | Catalog 介面與來源管理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-109` | 部署、dev 範例與 build 腳本 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 
@@ -74,3 +74,6 @@
 | 2026-12-31 10:30 | task-106 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0120，approve：task-106 達成 AC1/25-27 與標準 NetworkPolicy 路徑模擬契約，全套前端、161 項單元測試、6 個 Chromium 瀏覽器情境與截圖驗證通過，無 Major 問題，APPROVED |
 | 2026-12-31 10:31 | task-106 | HANDOFF | **Implementer：opus（claude-opus-5-6）**，run 0121，done：task-106 驗收卡 v1（5 條）與 walkthrough 已完成，未改動產品檔案，本階段未重跑測試 |
 | 2026-12-31 10:34 | task-106 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0122，approve：task-106 驗收卡 v1 全部 5 條實測通過（NetworkPolicy 語意與路由測試 59/59 通過、四種 Undetermined 與改選 controller Pod 提示、web-ingress 受阻路徑與流向圖高亮／清除／免責說明、admin 跨 ns 模擬與 dev 權限隔離零 team-b GET、全站品質與 1440px/390px 截圖），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 10:35 | task-107 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0123，done：依輪替提議指派 task-107 角色：Planner=opus、Implementer=sol、Reviewer=neon。 |
+| 2026-12-31 10:39 | task-107 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0124，done：task-107 v1 計畫完成：每 chart 最新 10 版加使用中版本保護、獨立詳情 CRD、壞項目隔離與同步狀態 |
+| 2026-12-31 10:40 | task-107 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0125，approve：task-107 計畫 v1 完整涵蓋需求 29–33、35 後端與 AC2、AC3、AC31、AC33、AC34，設計 CatalogChartDetail 分離 CRD、保留 parse_index 完整版本供 render_release 使用、以 SemVer 全序截留最新 10 版加 release 引用版、per-chart 剪枝隔離與 Syncing/Ready 狀態契約，並同意所列 4 項規劃決策；11 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
