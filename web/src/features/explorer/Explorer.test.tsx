@@ -134,6 +134,27 @@ describe('Explorer', () => {
     expect(screen.getByText(/No resources match/)).toBeTruthy();
   });
 
+  it('pages each category on its own and never counts a denied resource', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const { resource } = JSON.parse(String(init?.body)).spec.resourceAttributes;
+      return Response.json({ status: { allowed: resource !== 'nodes' } });
+    }));
+    const kinds = (group: string, prefix: string): Resource[] => Array.from({ length: 7 }, (_, i) => ({
+      group, version: 'v1', name: `${prefix.toLowerCase()}${i}s`, kind: prefix + i, namespaced: true, verbs: ['list'],
+    }));
+    const cluster = (name: string, kind: string): Resource => ({ group: '', version: 'v1', name, kind, namespaced: false, verbs: ['list'] });
+    renderExplorer([...kinds('batch', 'Task'), ...kinds('demo.io', 'Gadget'), cluster('nodes', 'Node'), cluster('namespaces', 'Namespace')]);
+    const region = (name: string) => within(screen.getByRole('region', { name }));
+    expect(await screen.findByRole('link', { name: /^Namespace\s*namespaces/ })).toBeTruthy();
+    expect(region('Cluster').getByText('1 kind')).toBeTruthy();
+    fireEvent.click(region('Workloads').getByRole('button', { name: 'Next' }));
+    expect(region('Workloads').getAllByRole('link')).toHaveLength(1);
+    expect(region('Custom resources').getAllByRole('link')).toHaveLength(6);
+    fireEvent.change(screen.getByLabelText('Search resources'), { target: { value: 'task' } });
+    expect(region('Workloads').getByText('Showing 1–6 of 7 kinds')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Custom resources' })).toBeNull();
+  });
+
   it('reports failed cluster permission checks and allows retry', async () => {
     let failCheck = true;
     vi.stubGlobal(

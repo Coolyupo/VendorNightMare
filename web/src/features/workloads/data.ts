@@ -42,11 +42,12 @@ interface ContainerStatus {
   lastState?: ContainerState;
 }
 interface ContainerPort { name?: string; containerPort: number; protocol?: string }
+interface Container { name: string; image?: string; ports?: ContainerPort[] }
 export interface PodObject extends WorkloadObject {
   spec?: {
     nodeName?: string; hostNetwork?: boolean;
-    containers?: { name: string; ports?: ContainerPort[] }[];
-    initContainers?: { name: string; restartPolicy?: string; ports?: ContainerPort[] }[];
+    containers?: Container[];
+    initContainers?: (Container & { restartPolicy?: string })[];
     volumes?: { name: string; persistentVolumeClaim?: { claimName: string }; ephemeral?: object }[];
   };
   status?: {
@@ -56,7 +57,10 @@ export interface PodObject extends WorkloadObject {
 }
 interface Condition { type: string; status: string; reason?: string; message?: string }
 export interface Deployment extends WorkloadObject {
-  spec?: { replicas?: number; paused?: boolean };
+  spec?: {
+    replicas?: number; paused?: boolean;
+    template?: { spec?: Pick<NonNullable<PodObject['spec']>, 'containers' | 'initContainers'> };
+  };
   status?: { observedGeneration?: number; readyReplicas?: number; updatedReplicas?: number; availableReplicas?: number; conditions?: Condition[] };
 }
 export type ReplicaSet = Deployment;
@@ -116,6 +120,12 @@ export function deploymentStatus(deployment: Deployment) {
   )) return 'Failed';
   if (spec?.paused) return 'Paused';
   return current && status?.updatedReplicas === desired && status.availableReplicas === desired ? 'Available' : 'Progressing';
+}
+
+/** Distinct images of the Pod template, main containers first. */
+export function deploymentImages({ spec }: Deployment) {
+  const template = spec?.template?.spec;
+  return [...new Set([...template?.containers ?? [], ...template?.initContainers ?? []].flatMap(c => c.image ? [c.image] : []))];
 }
 
 export function describeState(state?: ContainerState) {

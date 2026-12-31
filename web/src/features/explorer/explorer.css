@@ -1,5 +1,15 @@
-.explorer-search-bar input {
+.explorer-search {
+  padding: 16px;
+}
+
+.explorer-search-bar label {
+  font-size: var(--md-sys-type-label);
+  font-weight: 550;
+}
+
+.explorer-search-bar .search-field {
   flex: 1 1 240px;
+  width: auto;
 }
 
 .explorer-status,
@@ -35,10 +45,14 @@
 .explorer-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: 12px;
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.explorer-grid li {
+  display: grid;
 }
 
 .explorer-card {
@@ -66,15 +80,16 @@
 }
 
 .explorer-card-meta {
-  font-size: var(--md-sys-type-label);
+  font: .75rem/1.5 var(--md-sys-font-mono);
   color: var(--md-sys-color-on-surface-variant);
   overflow-wrap: anywhere;
 }
 
-.explorer-card-scope {
+.explorer-card .chip {
   margin-top: auto;
-  padding-top: 4px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--md-sys-color-primary);
+}
+
+.explorer-card .explorer-namespaced {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
 }

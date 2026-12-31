@@ -1,7 +1,7 @@
 # task-M001：依參考圖重新設計 Akuma Console
 
 - Track：Maintenance
-- Status：AWAITING_PLAN_APPROVAL
+- Status：CLOSED
 - 建立 / 更新日期：2026-12-31
 - 需求來源：run `0146` brief。參照 `tests/custom_errors/phase-1-ui-design-hotfix/` 的五張 Akuma 畫面重設 UI。
 - Git 開工基線：`893b236616ce59bb349e16d5ae5600418cd51ad4`。接手時無 tracked diff，已有 v1 任務檔、計畫及 orchestrator 產生的 sign-off。
@@ -30,13 +30,13 @@
 
 | 項目 | 目前內容 |
 | :-- | :-- |
-| 當前階段 / 負責 Agent | PLAN / sol |
+| 當前階段 / 負責 Agent | ACCEPT（已結案） / neon |
 | Plan / 版本 | [sol-plan.md](../../records/maintenance/task-M001/01-planning/sol-plan.md) / v2 |
 | 核可與指派 | [sign-off.md](../../records/maintenance/task-M001/03-approval/sign-off.md) |
-| Git 基線 / 本次變更 | 以 brief head 為基線，本階段交付任務檔及 plan |
-| 實作 / 測試 | 尚未執行 |
-| Code review / 驗收 | 尚未交付 |
-| 下一步 | orchestrator 交 Owner 審查 plan v2 |
+| Git 基線 / 本次變更 | 實作基線 `19364de`，33 個 Target Files 已完成實作、審查與驗收 |
+| 實作 / 測試 | 實作完成，型別／lint／189 項單元測試／11 項 mock 瀏覽器檢查全數通過，實機 e2e 未執行。見 [opus-report.md](../../records/maintenance/task-M001/04-testing/opus-report.md) |
+| Code review / 驗收 | [neon review](../../records/maintenance/task-M001/02-peer-review/neon-review.md) 第 1 輪 APPROVED；Owner（neon，run `0153`）逐條實測[驗收卡 v1](../../records/maintenance/task-M001/05-acceptance/acceptance-card.md) 5/5 通過，見 [owner-acceptance-round-1.md](../../records/maintenance/task-M001/04-testing/evidence/owner-acceptance-round-1.md) |
+| 下一步 | 由 orchestrator 提交結案 commit |
 
 ## Blockers & Notes
 
@@ -44,4 +44,7 @@
 
 ## 結案紀錄
 
-未結案。
+- **結案日期**：2026-12-31
+- **驗收結論**：Owner（neon，run `0153`）於 `npm run dev:mock` 環境實機操作[驗收卡 v1](../../records/maintenance/task-M001/05-acceptance/acceptance-card.md) 全部 5 條均通過，實測紀錄見 [owner-acceptance-round-1.md](../../records/maintenance/task-M001/04-testing/evidence/owner-acceptance-round-1.md)。
+- **成果與說明**：見 [walkthrough.md](../../records/maintenance/task-M001/05-acceptance/walkthrough.md) 與 [opus-report.md](../../records/maintenance/task-M001/04-testing/opus-report.md)。
+- **已知限制**：實機叢集整合測試（`tests/e2e/run.sh browser`／`catalog`）需已安裝叢集，本次未執行；僅於 Chromium 驗證；缺乏 API 來源之參考圖遙測項目依 plan v2 省略。

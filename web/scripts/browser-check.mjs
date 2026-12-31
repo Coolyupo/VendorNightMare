@@ -27,6 +27,13 @@ const server = createServer(async (req, res) => {
   }
 });
 const names = ['Overview', 'Workloads', 'Traffic', 'Catalog', 'Explorer'];
+// Page headings that differ from the navigation label.
+const titles = {
+  Overview: 'Cluster Health & Telemetry',
+  Traffic: 'Traffic & Service Mesh',
+  Catalog: 'Helm Catalog',
+  Explorer: 'API Resource Explorer'
+};
 const adminItems = ['Tenants', 'Users', 'Groups', 'Settings', 'Sign out'];
 const screenshots = resolve('node_modules/.cache/console-screenshots');
 const nativeDialogs = [];
@@ -36,12 +43,14 @@ function byName(page, role, name) {
 }
 const account = (page, name) => byName(page, 'button', 'Account: ' + name);
 const menuItem = (page, name) => byName(page, 'menuitem', name);
-const heading = (page, name) => page.getByRole('heading', { name, level: 1, exact: true });
+const heading = (page, name) => page.getByRole('heading', { name: titles[name] ?? name, level: 1, exact: true });
 const themeIs = (page, theme) => page.locator('html[data-theme="' + theme + '"]').waitFor();
 const projectStatuses = (page, projects) => page.evaluate(projects =>
   Promise.all(projects.map(project => fetch('/k8s/clusters/local/api/v1/namespaces/' + project + '/pods').then(response => response.status))),
   projects
 );
+
+const filterDeployments = (page, text) => page.getByLabel('Filter deployments or images', { exact: true }).fill(text);
 
 async function login(page, name) {
   await page.getByLabel('Username', { exact: true }).fill(name);
@@ -257,6 +266,7 @@ async function appearance(page, origin, width) {
       if (name === 'Workloads') {
         const tab = label => page.getByRole('navigation', { name: 'Workload types' }).getByRole('link', { name: label, exact: true });
         const deployment = page.getByRole('region', { name: 'Deployments table' });
+        await filterDeployments(page, 'example/web');
         await deployment.getByRole('button', { name: 'web', exact: true }).click();
         await page.getByRole('dialog').getByText('web-current', { exact: true }).waitFor();
         await snap(theme, 'Deployment details');
@@ -382,8 +392,11 @@ async function appearance(page, origin, width) {
     }
     await selectPage(page, 'Explorer');
     await byName(page, 'link', 'Explorer').focus();
-    await page.keyboard.press('Tab');
-    await focused(page, account(page, 'admin'));
+    // The collapse button and navigation come first, then the controls in the top bar.
+    for (const next of [byName(page, 'button', 'Switch to Dark theme'), page.getByLabel('Project', { exact: true }), account(page, 'admin')]) {
+      await page.keyboard.press('Tab');
+      await focused(page, next);
+    }
     const outline = await account(page, 'admin').evaluate(node => ({
       shown: node.matches(':focus-visible'),
       width: parseFloat(getComputedStyle(node).outlineWidth),
@@ -405,7 +418,7 @@ async function appearance(page, origin, width) {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('menu').count(), 0);
-    await focused(page, page.getByLabel('Project', { exact: true }));
+    await focused(page, page.getByLabel('Theme', { exact: true }));
 
     await page.getByLabel('Theme', { exact: true }).selectOption('system');
     await page.waitForFunction(() => document.querySelector('#theme-select').value === 'system');
@@ -422,8 +435,8 @@ async function appearance(page, origin, width) {
     await heading(page, 'Overview').waitFor();
     await page.getByText('Project: dev', { exact: true }).waitFor();
     await page.getByText('dev-quota', { exact: true }).waitFor();
-    assert.equal(await page.getByText('Core services', { exact: true }).count(), 0);
-    assert.equal(await page.getByText('kube-system', { exact: true }).count(), 0);
+    assert.equal(await page.getByText(/core services/i).count(), 0);
+    assert.equal(await page.getByText(/kube-system/).count(), 0);
     const project = page.getByLabel('Project', { exact: true });
     await project.locator('option').first().waitFor({ state: 'attached' });
     assert.deepEqual(await project.locator('option').allTextContents(), ['dev']);
@@ -556,8 +569,8 @@ async function resourceWorkflow(page, origin) {
   const scaled = waitForWrite('PATCH', '/apis/apps/v1/namespaces/team-a/deployments/frontend/scale');
   await scale.getByRole('button', { name: 'Scale' }).click();
   assert.ok((await scaled).ok());
-  await teamAFrontend.getByRole('cell', { name: '2/3', exact: true }).waitFor();
-  await teamBFrontend.getByRole('cell', { name: '2/2', exact: true }).waitFor();
+  await teamAFrontend.getByText('2/3', { exact: true }).waitFor();
+  await teamBFrontend.getByText('2/2', { exact: true }).waitFor();
   const restarted = waitForWrite('PATCH', '/apis/apps/v1/namespaces/team-a/deployments/frontend');
   await teamAFrontend.getByRole('button', { name: 'Restart rollout' }).click();
   const restartedBody = await (await restarted).json();
@@ -623,6 +636,7 @@ async function workloadWorkflow(page) {
   const table = label => page.getByRole('region', { name: label + ' table' });
   const tab = label => page.getByRole('navigation', { name: 'Workload types' }).getByRole('link', { name: label, exact: true });
   const web = table('Deployments').getByRole('row').filter({ hasText: 'web-hpa' });
+  await filterDeployments(page, 'example/web');
   await web.getByText('CPU 60% / 80%', { exact: true }).waitFor();
   await web.getByText('3 replicas · 2–5', { exact: true }).waitFor();
   assert.equal(await scope.inputValue(), 'cluster');
@@ -1330,6 +1344,135 @@ async function catalogWorkflow(page, origin) {
   console.log('PASS Catalog cards, detail/Markdown/truncation, on-demand fetches, sources CRUD/impact, and release form/YAML lifecycle');
 }
 
+const pager = (page, label) => {
+  const nav = page.getByRole('navigation', { name: label + ' pagination', exact: true });
+  return {
+    nav,
+    go: name => nav.getByRole('button', { name, exact: true }).click(),
+    shows: text => nav.getByText(text, { exact: true }).waitFor()
+  };
+};
+
+// The size of the reference pictures: five dark pages, then the controls added with them.
+async function designWorkflow(page) {
+  const snap = async name => {
+    await noPageOverflow(page, '1280-' + name);
+    await contrast(page, '1280-' + name);
+    await page.screenshot({ path: resolve(screenshots, `1280-dark-reference-${name}.png`), fullPage: true });
+  };
+  const ready = {
+    Overview: () => page.getByText('coredns', { exact: true }),
+    Workloads: () => page.getByRole('region', { name: 'Deployments table' }),
+    Traffic: () => page.getByRole('button', { name: /Service web/ }),
+    Catalog: () => page.getByRole('link', { name: 'Demo', exact: true }).first(),
+    Explorer: () => page.getByRole('link', { name: /StorageClass/ })
+  };
+  await login(page, 'admin');
+  for (const name of names) {
+    await selectPage(page, name);
+    await ready[name]().waitFor();
+    await snap(name.toLowerCase());
+  }
+  await account(page, 'admin').click();
+  await snap('account-menu');
+  await page.keyboard.press('Escape');
+
+  // Shell: collapse keeps names and focus, and the quick theme switch persists.
+  const collapse = byName(page, 'button', 'Collapse sidebar');
+  await collapse.click();
+  await focused(page, byName(page, 'button', 'Expand sidebar'));
+  assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).evaluate(node => node.parentElement.offsetWidth), 72);
+  await noPageOverflow(page, '1280-collapsed');
+  await selectPage(page, 'Overview');
+  await page.keyboard.press('Escape');
+  await byName(page, 'button', 'Expand sidebar').click();
+  await byName(page, 'button', 'Switch to Light theme').click();
+  await themeIs(page, 'light');
+  await page.reload();
+  await themeIs(page, 'light');
+  await byName(page, 'button', 'Switch to Dark theme').click();
+  await themeIs(page, 'dark');
+
+  // Overview: each namespace has its own filters and pages.
+  const core = pager(page, 'kube-system services');
+  const coreRows = page.getByRole('region', { name: 'kube-system core services' }).locator('tbody tr');
+  await core.shows('Showing 1–6 of 7 services');
+  assert.ok(await core.nav.getByRole('button', { name: 'Prev', exact: true }).isDisabled());
+  await core.go('Next');
+  await core.shows('Showing 7–7 of 7 services');
+  assert.ok(await core.nav.getByRole('button', { name: 'Next', exact: true }).isDisabled());
+  assert.equal(await page.getByRole('region', { name: 'platform-system core services' }).locator('tbody tr').count(), 3);
+  await page.getByLabel('Filter kube-system services', { exact: true }).fill('kube-');
+  await core.shows('Showing 1–4 of 4 services');
+  assert.equal(await coreRows.count(), 4);
+  await page.getByRole('group', { name: 'kube-system status' }).getByRole('button', { name: 'Warning', exact: true }).click();
+  await page.getByText('No services in kube-system match the current filters.', { exact: true }).waitFor();
+
+  // Workloads: image search and scope return to page 1.
+  await selectPage(page, 'Workloads');
+  const deployments = pager(page, 'Deployments');
+  await deployments.shows('Showing 1–6 of 8 deployments');
+  await deployments.go('Page 2');
+  await deployments.shows('Showing 7–8 of 8 deployments');
+  await filterDeployments(page, 'EXAMPLE/FRONTEND');
+  await deployments.shows('Showing 1–3 of 3 deployments');
+  await filterDeployments(page, '');
+  await deployments.shows('Showing 1–6 of 8 deployments');
+  await deployments.go('Next');
+  const scope = page.getByLabel('Scope', { exact: true });
+  await scope.focus();
+  await scope.selectOption('project');
+  await deployments.shows('Showing 1–2 of 2 deployments');
+  await focused(page, scope);
+
+  // Traffic: simulation, then flows, then the full topology.
+  await selectPage(page, 'Traffic');
+  await ready.Traffic().waitFor();
+  const tops = await Promise.all(['Path simulation', 'Service flows', 'Traffic topology'].map(async name =>
+    (await page.getByRole('region', { name, exact: true }).boundingBox()).y));
+  assert.deepEqual(tops, [...tops].sort((a, b) => a - b));
+  const flows = pager(page, 'Service flows');
+  await flows.shows('Showing 1–3 of 5 service flows');
+  await flows.go('Next');
+  await flows.shows('Showing 4–5 of 5 service flows');
+  await page.getByLabel('Filter services or pods', { exact: true }).fill('web-2');
+  await flows.shows('Showing 1–1 of 1 service flows');
+  await page.locator('[data-flow="web"]').getByText('web-2', { exact: true }).waitFor();
+
+  // Explorer: categories page on their own and a search starts over.
+  await selectPage(page, 'Explorer');
+  await ready.Explorer().waitFor();
+  const workloads = pager(page, 'Workloads');
+  await workloads.shows('Showing 1–6 of 7 kinds');
+  await workloads.go('Next');
+  await workloads.shows('Showing 7–7 of 7 kinds');
+  await page.getByLabel('Search resources', { exact: true }).fill('set');
+  // One page needs no controls. The heading keeps the count.
+  await page.getByRole('region', { name: 'Workloads', exact: true }).getByText('3 kinds', { exact: true }).waitFor();
+  assert.equal(await workloads.nav.count(), 0);
+
+  // Catalog: filters, page size and a source added from the Charts view.
+  await selectPage(page, 'Catalog');
+  await ready.Catalog().waitFor();
+  const chartPages = pager(page, 'Charts');
+  await chartPages.shows('Showing 1–8 of 9 charts');
+  await chartPages.go('Next');
+  await page.getByRole('link', { name: 'Web Proxy', exact: true }).waitFor();
+  await page.getByLabel('Per page', { exact: true }).selectOption('16');
+  await chartPages.shows('Showing 1–9 of 9 charts');
+  await page.getByText('2 of 2 sources ready', { exact: true }).waitFor();
+  await byName(page, 'button', 'Add source').click();
+  const add = page.getByRole('dialog', { name: 'Add chart source', exact: true });
+  await add.getByLabel('Name', { exact: true }).fill('extra');
+  await add.getByLabel('Display name', { exact: true }).fill('Extra Repo');
+  await add.getByLabel('Repository URL', { exact: true }).fill('https://charts.extra.example');
+  await add.getByRole('button', { name: 'Add source', exact: true }).click();
+  await add.waitFor({ state: 'detached' });
+  await page.getByText('3 of 3 sources ready', { exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Extra Repo App', exact: true }).waitFor();
+  console.log('PASS 1280px reference pages, sidebar and theme shortcuts, pagination and filter resets');
+}
+
 await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
 let browser;
 try {
@@ -1346,7 +1489,8 @@ try {
     openScenario(browser, origin, 1440, workloadWorkflow),
     openScenario(browser, origin, 1440, storageWorkflow),
     openScenario(browser, origin, 1440, trafficWorkflow),
-    openScenario(browser, origin, 1440, catalogWorkflow)
+    openScenario(browser, origin, 1440, catalogWorkflow),
+    openScenario(browser, origin, 1280, designWorkflow)
   ]);
   const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
   if (nativeDialogs.length) errors.push(new Error('Native dialogs: ' + nativeDialogs.join(', ')));

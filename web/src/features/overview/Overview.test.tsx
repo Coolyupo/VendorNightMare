@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { MetricsProvider } from '../../api/metrics';
 import { Overview } from './Overview';
@@ -159,6 +159,8 @@ describe('Overview cluster view', () => {
     expect(screen.getByText('2 / 2')).toBeTruthy();
     const healthSection = screen.getByRole('region', { name: 'Cluster health summary' });
     expect(within(healthSection).getByText('Healthy')).toBeTruthy();
+    const nodesCard = within(healthSection).getByText('Nodes Ready').closest('article')!;
+    expect(within(nodesCard).getByText('2 / 2')).toBeTruthy();
 
     expect(screen.getByText('coredns')).toBeTruthy();
     expect(screen.getByText('platform-gateway')).toBeTruthy();
@@ -175,6 +177,37 @@ describe('Overview cluster view', () => {
     const eventRows = within(eventsRegion).getAllByRole('row').slice(1);
     expect(eventRows[0].getAttribute('data-event-id')).toBe('ev-2');
     expect(eventRows[1].getAttribute('data-event-id')).toBe('ev-1');
+  });
+
+  it('lists both core namespaces in order with independent filters and pages', async () => {
+    const fx = makeClusterFixtures();
+    fx.deployments['kube-system'] = Array.from({ length: 8 }, (_, i) => ({
+      metadata: { name: `svc-${i}`, uid: `u${i}` }, spec: { replicas: 1 }, status: { readyReplicas: i === 7 ? 0 : 1 },
+    }));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/selfsubjectaccessreviews')) return Response.json({ status: { allowed: true } });
+      if (url.endsWith('/version')) return Response.json(fx.version);
+      if (url.endsWith('/api/v1/nodes')) return Response.json({ items: fx.nodes });
+      const ns = /namespaces\/(kube-system|platform-system)\/deployments$/.exec(url)?.[1] as 'kube-system' | undefined;
+      return Response.json({ items: ns ? fx.deployments[ns] : [] });
+    }));
+    renderOverview(<Overview username="admin" />);
+    const region = await screen.findByRole('region', { name: 'kube-system core services' });
+    const regions = screen.getAllByRole('region', { name: /(kube|platform)-system core services$/ });
+    expect(regions.map((node) => node.getAttribute('aria-label'))).toEqual(['kube-system core services', 'platform-system core services']);
+    const rows = () => within(screen.getByRole('region', { name: 'kube-system core services' })).getAllByRole('row').length - 1;
+    expect(within(region).getAllByRole('row')).toHaveLength(7);
+    const pages = () => within(screen.getByRole('navigation', { name: 'kube-system services pagination' }));
+    fireEvent.click(pages().getByRole('button', { name: 'Next' }));
+    expect(rows()).toBe(2);
+    expect(screen.getByText('platform-gateway')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Filter kube-system services'), { target: { value: 'svc' } });
+    expect(pages().getByText('Showing 1–6 of 8 services')).toBeTruthy();
+    fireEvent.click(pages().getByRole('button', { name: 'Next' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'kube-system status' })).getByRole('button', { name: 'Warning' }));
+    expect(pages().getByText('Showing 1–1 of 1 services')).toBeTruthy();
+    expect(screen.getByText('svc-7')).toBeTruthy();
+    expect(screen.getByText('platform-gateway')).toBeTruthy();
   });
 
   it('degrades metrics on 404/503 without hiding other content and supports injecting a custom MetricsProvider', async () => {

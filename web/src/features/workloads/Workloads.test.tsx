@@ -95,6 +95,38 @@ it('grants a non-admin-group operator cluster view and retains filters across ta
   expect(detail.queryByText('Unrelated event B')).toBeNull();
 });
 
+it('filters deployments by name and by main or init image, and returns to page 1', async () => {
+  const image = (ns: string, name: string, containers?: object) => ({ ...deployment(ns), metadata: metadata(name, ns),
+    spec: { replicas: 1, ...(containers ? { template: { spec: containers } } : {}) } });
+  const items = [
+    ...Array.from({ length: 6 }, (_, i) => image('team-a', 'plain-' + i)),
+    image('team-a', 'main', { containers: [{ name: 'app', image: 'registry/Nginx:1' }] }),
+    image('team-b', 'init', { containers: [{ name: 'app' }], initContainers: [{ name: 'setup', image: 'registry/migrate:2' }] })
+  ];
+  setup({ respond: path => path === '/apis/apps/v1/deployments' ? Response.json({ items }) : undefined });
+  await screen.findByRole('button', { name: 'plain-0' });
+  expect(within(screen.getByRole('navigation', { name: 'Workload types' })).getAllByRole('link')[0].textContent).toBe('Deployments');
+  const names = () => within(screen.getByRole('region', { name: 'Deployments table' })).queryAllByRole('rowheader')
+    .map(row => within(row).getByRole('button').textContent);
+  const search = (value: string) => fireEvent.change(screen.getByLabelText('Filter deployments or images'), { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(names()).toEqual(['main', 'init']);
+  search('nginx');
+  expect(names()).toEqual(['main']);
+  search('migrate');
+  expect(names()).toEqual(['init']);
+  search('PLAIN-3');
+  expect(names()).toEqual(['plain-3']);
+  search('absent');
+  expect(screen.getByText('No deployments match the current filter.')).toBeTruthy();
+  search('');
+  expect(names()).toHaveLength(6);
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.change(screen.getByLabelText('Namespace'), { target: { value: 'team-a' } });
+  expect(names()[0]).toBe('plain-0');
+  expect(screen.getByText('Showing 1–6 of 7 deployments')).toBeTruthy();
+});
+
 it('sends no list requests when the scope review fails', async () => {
   const { fetch } = setup({ failed: true });
   expect(await screen.findByText(/permissions could not be checked/)).toBeTruthy();

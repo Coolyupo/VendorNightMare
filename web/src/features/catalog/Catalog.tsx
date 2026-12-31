@@ -3,19 +3,22 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { ConfirmDialog } from '../../components/Dialog';
+import { Icon } from '../../components/Icon';
 import { TableScroll } from '../../components/TableScroll';
 import { Can, useWorkloadAccess } from '../../rbac/Can';
 import { CatalogBrowse } from './CatalogBrowse';
-import { CatalogSources, useCatalogSourcePermissions } from './CatalogSources';
+import { AddCatalogSource, CatalogSources, useCatalogSourcePermissions, useCatalogSources } from './CatalogSources';
 import { ChartDetail } from './ChartDetail';
 import { ReleaseDialog } from './ReleaseDialog';
 import {
   catalogSourcesPath,
   charts,
+  describeSourceStatus,
   group,
   parseCatalogPath,
   releasePath,
   templatesPath,
+  type CatalogSource,
   type Release,
   type Template,
 } from './resources';
@@ -63,6 +66,11 @@ export function Catalog({
 
   const refetchTemplates = templates.refetch;
   const handleTemplatesChanged = useCallback(() => refetchTemplates(), [refetchTemplates]);
+  const sources = useCatalogSources(
+    sourcePerms,
+    parsed.kind === 'browse' || parsed.kind === 'sources',
+    handleTemplatesChanged,
+  );
 
   const access = (verb: string, name?: string) => ({
     verb,
@@ -88,22 +96,27 @@ export function Catalog({
   return (
     <div className="catalog">
       {sourcePerms.canList && (
-        <nav className="workload-tabs" aria-label="Catalog sections">
-          <Link
-            to="/catalog"
-            activeOptions={{ exact: true }}
-            aria-current={parsed.kind === 'browse' ? 'page' : undefined}
-          >
-            Charts
-          </Link>
-          <Link
-            to={catalogSourcesPath}
-            activeOptions={{ exact: true }}
-            aria-current={parsed.kind === 'sources' ? 'page' : undefined}
-          >
-            Sources
-          </Link>
-        </nav>
+        <div className="catalog-toolbar">
+          <nav className="workload-tabs" aria-label="Catalog sections">
+            <Link
+              to="/catalog"
+              activeOptions={{ exact: true }}
+              aria-current={parsed.kind === 'browse' ? 'page' : undefined}
+            >
+              Charts
+            </Link>
+            <Link
+              to={catalogSourcesPath}
+              activeOptions={{ exact: true }}
+              aria-current={parsed.kind === 'sources' ? 'page' : undefined}
+            >
+              Sources
+            </Link>
+          </nav>
+          {parsed.kind === 'browse' && (
+            <AddCatalogSource permissions={sourcePerms} onTemplatesChanged={handleTemplatesChanged} />
+          )}
+        </div>
       )}
 
       {parsed.kind === 'invalid' && (
@@ -118,6 +131,7 @@ export function Catalog({
       {parsed.kind === 'sources' && (
         <CatalogSources
           permissions={sourcePerms}
+          sourcesQuery={sources}
           onTemplatesChanged={handleTemplatesChanged}
         />
       )}
@@ -136,6 +150,20 @@ export function Catalog({
 
       {parsed.kind === 'browse' && (
         <>
+          <div className="catalog-summary">
+            <article>
+              <span className="catalog-summary-icon"><Icon name="catalog" /></span>
+              <div>
+                <h2>Installed releases</h2>
+                <p>{ns ? <>In project <span className="mono">{ns}</span></> : 'No project'}</p>
+              </div>
+              <span className="chip mono">
+                {releases.error ? 'Unavailable' : `${releases.data?.length ?? '—'} installed`}
+              </span>
+            </article>
+            {sourcePerms.canList && <SourceSummary sources={sources.data} failed={sources.isError} />}
+          </div>
+
           <section aria-label="Releases">
             <h2>Releases</h2>
             {!ns ? (
@@ -249,6 +277,30 @@ export function Catalog({
         />
       )}
     </div>
+  );
+}
+
+function SourceSummary({ sources, failed }: { sources?: CatalogSource[]; failed: boolean }) {
+  const phases = (sources ?? []).map((source) => describeSourceStatus(source).phase);
+  const errors = phases.filter((phase) => phase === 'Failed').length;
+  const ready = phases.filter((phase) => phase === 'Ready').length;
+  const only = sources?.length === 1 ? sources[0] : undefined;
+  const [tone, label] = failed ? ['unknown', 'Unavailable']
+    : !sources ? ['neutral', 'Loading…']
+    : errors ? ['down', `${errors} failed`]
+    : ready < phases.length ? ['degraded', `${phases.length - ready} syncing`]
+    : ready ? ['healthy', 'Synced'] : ['neutral', 'None'];
+  return (
+    <article>
+      <span className="catalog-summary-icon"><Icon name="sync" /></span>
+      <div>
+        <h2>{only ? only.spec.displayName : 'Chart sources'}</h2>
+        <p className={only && 'mono'}>
+          {only ? only.spec.url : sources ? `${ready} of ${sources.length} sources ready` : '—'}
+        </p>
+      </div>
+      <span className={`status-badge status-${tone}`}>{label}</span>
+    </article>
   );
 }
 

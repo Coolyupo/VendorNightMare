@@ -4,6 +4,8 @@ import { ApiError } from '../../api/client';
 import { providerQueryKey, useMetricsProvider, type MetricsProvider } from '../../api/metrics';
 import { formatCpu, formatMemory, formatPercent } from '../../api/quantity';
 import { EventsPanel } from '../../components/EventsPanel';
+import { Icon } from '../../components/Icon';
+import { Pagination, usePagination } from '../../components/Pagination';
 import { TableScroll } from '../../components/TableScroll';
 import {
   CORE_NAMESPACES,
@@ -23,6 +25,7 @@ import {
   fetchProjectQuotas,
   isNodeReady,
   type ClusterHealthStatus,
+  type CoreServiceEntry,
   type CoreServiceStatus,
 } from './data';
 import './overview.css';
@@ -50,6 +53,97 @@ function statusBadgeClass(status: ClusterHealthStatus | CoreServiceStatus): stri
     case 'Unknown':
       return 'status-badge status-unknown';
   }
+}
+
+const STATUS_FILTERS = ['All', 'Healthy', 'Warning'] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
+
+/** A service that was scaled to zero on purpose is neither healthy nor a warning. */
+function matchesStatus(status: CoreServiceStatus, filter: StatusFilter): boolean {
+  if (filter === 'All') return true;
+  if (filter === 'Healthy') return status === 'Healthy';
+  return status !== 'Healthy' && status !== 'Scaled to zero';
+}
+
+function CoreServicesPanel({ namespace, services }: { namespace: string; services: CoreServiceEntry[] }) {
+  const [filter, setFilter] = useState<StatusFilter>('All');
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const matching = services.filter(
+    (svc) =>
+      matchesStatus(svc.status, filter) &&
+      (!term || svc.name.toLowerCase().includes(term) || svc.kind.toLowerCase().includes(term)),
+  );
+  const pager = usePagination(matching, 6, JSON.stringify([filter, term]));
+
+  return (
+    <section>
+      <header>
+        <div>
+          <h2>Core services ({namespace})</h2>
+          <p className="section-hint">Readiness and cumulative restarts per component.</p>
+        </div>
+        {services.length > 0 && (
+          <div className="overview-tools">
+            <div className="segmented" role="group" aria-label={`${namespace} status`}>
+              {STATUS_FILTERS.map((name) => (
+                <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
+                  {name === 'All' ? `All (${services.length})` : name}
+                </button>
+              ))}
+            </div>
+            <div className="search-field">
+              <Icon name="search" size={16} />
+              <input
+                type="search"
+                aria-label={`Filter ${namespace} services`}
+                placeholder="Filter services…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+      </header>
+      {services.length === 0 ? (
+        <p className="overview-muted">No core workloads found in {namespace}.</p>
+      ) : matching.length === 0 ? (
+        <p className="overview-muted">No services in {namespace} match the current filters.</p>
+      ) : (
+        <>
+          <TableScroll label={`${namespace} core services`}>
+            <table className="overview-core-table">
+              <thead>
+                <tr>
+                  <th scope="col">Component</th>
+                  <th scope="col">Kind</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Ready</th>
+                  <th scope="col">Restarts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pager.items.map((svc) => (
+                  <tr key={svc.id}>
+                    <td className="overview-component">{svc.name}</td>
+                    <td><span className="chip mono">{svc.kind}</span></td>
+                    <td>
+                      <span className={statusBadgeClass(svc.status)}>{svc.status}</span>
+                    </td>
+                    <td className="overview-numeric">
+                      {svc.ready}/{svc.desired}
+                    </td>
+                    <td className="overview-numeric">{svc.restarts}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+          <Pagination pager={pager} label={`${namespace} services`} noun="services" sizes={[6, 12, 24]} />
+        </>
+      )}
+    </section>
+  );
 }
 
 export interface OverviewProps {
@@ -240,6 +334,15 @@ function ClusterOverview({
     );
   }
 
+  // Without Pod data the restart counts would read as zero.
+  const allServices = coreServices && pods ? CORE_NAMESPACES.flatMap((ns) => coreServices[ns]) : null;
+  const restarts = allServices?.reduce((sum, svc) => sum + svc.restarts, 0);
+  const mostRestarted = allServices?.reduce<CoreServiceEntry | undefined>(
+    (top, svc) => (svc.restarts > (top?.restarts ?? 0) ? svc : top), undefined);
+  const { requestedMemoryBytes = null, allocatableMemoryBytes = null } = capacity?.totals ?? {};
+  const memoryShare = requestedMemoryBytes !== null && allocatableMemoryBytes
+    ? Math.min(100, (requestedMemoryBytes / allocatableMemoryBytes) * 100) : null;
+
   const readyNodeCount = nodes ? nodes.filter(isNodeReady).length : null;
   const anyRefreshing =
     versionQuery.isFetching ||
@@ -256,26 +359,23 @@ function ClusterOverview({
 
   return (
     <div className="overview-stack">
-      <section aria-label="Cluster health summary">
+      <section aria-label="Cluster health summary" className="plain">
         <header className="overview-section-header">
-          <div>
-            <h2>Cluster status</h2>
-            <p className="overview-meta">
-              {lastUpdatedAt ? (
-                <>
-                  Last updated{' '}
-                  <time dateTime={new Date(lastUpdatedAt).toISOString()}>
-                    {formatUpdatedTime(lastUpdatedAt)}
-                  </time>
-                </>
-              ) : (
-                'Last updated —'
-              )}
-              {anyRefreshing && lastUpdatedAt ? ' · Refreshing…' : ''}
-            </p>
-          </div>
-          <button type="button" onClick={refreshAll} disabled={anyRefreshing}>
-            Refresh
+          <p className="overview-meta">
+            {lastUpdatedAt ? (
+              <>
+                Last updated{' '}
+                <time dateTime={new Date(lastUpdatedAt).toISOString()}>
+                  {formatUpdatedTime(lastUpdatedAt)}
+                </time>
+              </>
+            ) : (
+              'Last updated —'
+            )}
+            {anyRefreshing && lastUpdatedAt ? ' · Refreshing…' : ''}
+          </p>
+          <button type="button" className="icon-label" onClick={refreshAll} disabled={anyRefreshing}>
+            <Icon name="sync" size={16} />Refresh
           </button>
         </header>
 
@@ -285,30 +385,50 @@ function ClusterOverview({
           </p>
         )}
 
-        <div className="overview-cards">
+        <div className="overview-cards overview-summary">
           <article className="overview-card">
-            <span className="overview-card-label">Overall health</span>
-            <div className="overview-card-value">
+            <div className="overview-card-head">
+              <span className="overview-card-label">Cluster Status</span>
               <span className={statusBadgeClass(healthStatus)}>{healthStatus}</span>
             </div>
-          </article>
-          <article className="overview-card">
-            <span className="overview-card-label">Kubernetes version</span>
             <div className="overview-card-value">
               {versionQuery.data ?? (versionQuery.isPending ? 'Loading…' : '—')}
             </div>
+            <span className="overview-card-sub mono">Kubernetes version</span>
           </article>
           <article className="overview-card">
-            <span className="overview-card-label">Nodes ready</span>
+            <span className="overview-card-label">Nodes Ready</span>
             <div className="overview-card-value">
               {readyNodeCount !== null && nodes ? `${readyNodeCount} / ${nodes.length}` : '—'}
             </div>
+            <span className="overview-card-sub mono">Ready / total</span>
+          </article>
+          <article className="overview-card">
+            <span className="overview-card-label">Core Service Restarts</span>
+            <div className="overview-card-value">{restarts?.toLocaleString('en-US') ?? '—'}</div>
+            <span className="overview-card-sub mono">
+              Cumulative{mostRestarted ? ` · most: ${mostRestarted.name}` : ''}
+            </span>
+          </article>
+          <article className="overview-card">
+            <div className="overview-card-head">
+              <span className="overview-card-label">Cluster Capacity</span>
+              <span className="overview-card-sub mono">
+                CPU {formatPercent(capacity?.totals.requestedCpuNanoCores, capacity?.totals.allocatableCpuNanoCores)}
+              </span>
+            </div>
+            <div className="overview-card-value">
+              {formatPercent(requestedMemoryBytes, allocatableMemoryBytes)} Mem
+            </div>
+            <div className="overview-meter" aria-hidden="true">
+              {memoryShare !== null && <span style={{ width: `${memoryShare}%` }} />}
+            </div>
+            <span className="overview-card-sub mono">Requested / allocatable</span>
           </article>
         </div>
       </section>
 
-      <section aria-label="Core services">
-        <h2>Core services</h2>
+      <section aria-label="Core services" className="plain overview-core">
         {coreWorkloadsQuery.isError && (
           <p role="alert" className="overview-alert">
             Failed to load core services: {String(coreWorkloadsQuery.error)}
@@ -319,48 +439,9 @@ function ClusterOverview({
             {coreWorkloadsQuery.isPending ? 'Loading core services…' : 'Core services unavailable.'}
           </p>
         ) : (
-          <div className="overview-core-grid">
-            {CORE_NAMESPACES.map((ns) => {
-              const list = coreServices[ns];
-              return (
-                <div key={ns} className="overview-core-group">
-                  <h3>{ns}</h3>
-                  {list.length === 0 ? (
-                    <p className="overview-muted">No core workloads found in {ns}.</p>
-                  ) : (
-                    <TableScroll label={`${ns} core services`}>
-                      <table>
-                        <thead>
-                          <tr>
-                            <th scope="col">Service</th>
-                            <th scope="col">Kind</th>
-                            <th scope="col">Ready</th>
-                            <th scope="col">Restarts</th>
-                            <th scope="col">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {list.map((svc) => (
-                            <tr key={svc.id}>
-                              <td>{svc.name}</td>
-                              <td>{svc.kind}</td>
-                              <td className="overview-numeric">
-                                {svc.ready}/{svc.desired}
-                              </td>
-                              <td className="overview-numeric">{svc.restarts}</td>
-                              <td>
-                                <span className={statusBadgeClass(svc.status)}>{svc.status}</span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </TableScroll>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          CORE_NAMESPACES.map((ns) => (
+            <CoreServicesPanel key={ns} namespace={ns} services={coreServices[ns]} />
+          ))
         )}
       </section>
 

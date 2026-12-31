@@ -1,22 +1,50 @@
-.workloads > .field,
-.workloads > div > .field {
-  margin-block: 12px;
+.workload-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+}
+.workload-toolbar > p {
+  margin: 0;
+}
+.workload-toolbar-scoped {
+  display: contents;
+}
+.workload-toolbar-scoped[hidden] {
+  display: none;
+}
+.workload-toolbar .search-field {
+  margin-inline-start: auto;
 }
 .workload-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 6px;
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 22px;
+  background: var(--md-sys-color-surface-container-low);
+}
+/* The Workloads tabs form the second row of their toolbar. */
+.workload-toolbar .workload-tabs {
+  width: 100%;
+  margin-top: 8px;
+  padding: 16px 0 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
 }
 .workload-tabs a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  padding: 8px 12px;
+  min-height: 28px;
+  padding: 3px 16px;
   font-size: var(--md-sys-type-label);
+  font-weight: 550;
   border-radius: var(--md-sys-shape-full);
-  color: var(--md-sys-color-on-surface);
+  color: var(--md-sys-color-on-surface-variant);
 }
 .workload-tabs a:hover {
   background: var(--md-sys-color-surface-container-high);
@@ -25,11 +53,21 @@
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
 }
+@media (width < 840px) {
+  .workload-tabs a {
+    min-height: 40px;
+  }
+}
+.workloads section:not(.events-panel) > header > button {
+  --control-fill: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  border-color: transparent;
+}
 .workload-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  min-width: 13.5rem;
+  min-width: 9rem;
 }
 .workload-actions button {
   margin: 0;
@@ -39,19 +77,32 @@
 .workload-table th,
 .workload-table td {
   min-width: 0;
-  padding: 8px;
+  padding: 12px 8px;
   overflow-wrap: normal;
+}
+.workload-table thead th {
+  padding-block: 7px;
 }
 .workload-table tbody th {
   background: transparent;
-  vertical-align: top;
+  font-weight: 400;
 }
 .workload-table tbody th button {
-  padding-inline: 4px;
+  min-height: 28px;
+  padding: 2px 4px;
+  margin-inline-start: -4px;
+  font-size: var(--md-sys-type-body);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
   text-align: start;
 }
+.workload-images,
+.workload-sub {
+  font: .75rem/1.5 var(--md-sys-font-mono);
+  color: var(--md-sys-color-on-surface-variant);
+}
 .workload-table :is(th, td):first-child {
-  min-width: 7rem;
+  min-width: 9rem;
   overflow-wrap: anywhere;
 }
 .workload-table .workload-status {

@@ -392,6 +392,9 @@ describe('Path simulation', () => {
   it('explains a blocked Ingress path, marks it on the graph and withdraws it when the choice changes', async () => {
     setup({ policies: [{ metadata: { name: 'deny-in', namespace: 'team-a' }, spec: { podSelector: {} } }] });
     await screen.findByText(/inferred from cluster configuration.*CiliumNetworkPolicy is not included/);
+    const [panel, flows, graph] = ['Path simulation', 'Service flows', 'Traffic topology'].map((name) => screen.getByRole('region', { name }));
+    expect(panel.compareDocumentPosition(flows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(flows.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const manual = screen.getByRole('button', { name: /Service api/ });
     fireEvent.click(manual);
     choose('Source type', 'Ingress rule');

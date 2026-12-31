@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, segment } from '../../api/client';
 import { providerQueryKey, useMetricsProvider, type PodMetricsSnapshot } from '../../api/metrics';
 import { EventsPanel, type EventsPanelProps } from '../../components/EventsPanel';
+import { Icon } from '../../components/Icon';
 import { TableScroll } from '../../components/TableScroll';
 import { reviewAccess, useWorkloadAccess, type Access } from '../../rbac/Can';
 import { fetchClusterEvents, fetchProjectEvents } from '../overview/data';
@@ -39,9 +41,11 @@ type WorkloadView = {
   admin: boolean;
   volumesReadable: boolean;
   namespaceState: 'loading' | 'complete' | 'partial';
+  /** Text of the Deployments filter in the toolbar. */
+  search: string;
 };
 const ViewContext = createContext<WorkloadView>({
-  now: 0, events: { events: [] }, admin: false, volumesReadable: false, namespaceState: 'loading'
+  now: 0, events: { events: [] }, admin: false, volumesReadable: false, namespaceState: 'loading', search: ''
 });
 
 export function useWorkloadView() { return useContext(ViewContext); }
@@ -99,6 +103,8 @@ export function Workloads({ namespace, projects, pathname }: { namespace?: strin
   const [projectView, setProjectView] = useState(false);
   const [filter, setFilter] = useState('');
   const [rechecking, setRechecking] = useState(false);
+  // The scoped view remounts on a scope change. Its controls are drawn next to Scope, which must keep focus.
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   const { refetch } = permission;
   const forbidden = useCallback(() => {
     setRechecking(true);
@@ -118,23 +124,27 @@ export function Workloads({ namespace, projects, pathname }: { namespace?: strin
 
   const scope: WorkloadScope = project ? { kind: 'project', namespace: namespace! } : { kind: 'cluster', namespace: filter || undefined };
   return <div className="workloads">
-    {admin ? <div className="field"><label htmlFor="workloads-scope">Scope</label>
-      <select id="workloads-scope" value={project ? 'project' : 'cluster'} onChange={e => setProjectView(e.target.value === 'project')}>
-        <option value="cluster">All namespaces</option>
-        <option value="project" disabled={!namespace}>Project{namespace ? ': ' + namespace : ''}</option>
-      </select></div> : <p>Project: {namespace}</p>}
+    <section className="workload-toolbar" aria-label="Workload filters">
+      {admin ? <div className="pill-field"><label htmlFor="workloads-scope">Scope</label>
+        <select id="workloads-scope" value={project ? 'project' : 'cluster'} onChange={e => setProjectView(e.target.value === 'project')}>
+          <option value="cluster">All namespaces</option>
+          <option value="project" disabled={!namespace}>Project{namespace ? ': ' + namespace : ''}</option>
+        </select></div> : <p>Project: {namespace}</p>}
+      <div className="workload-toolbar-scoped" hidden={rechecking} ref={setToolbar} />
+    </section>
     {rechecking && <p role="status">Checking Workloads permissions…</p>}
     <div hidden={rechecking}>
-      <ScopedWorkloads key={project ? 'project:' + namespace : 'cluster'} {...{ scope, projects, pathname, forbidden, filter, setFilter, admin }} />
+      <ScopedWorkloads key={project ? 'project:' + namespace : 'cluster'} {...{ scope, projects, pathname, forbidden, filter, setFilter, admin, toolbar }} />
     </div>
   </div>;
 }
 
-function ScopedWorkloads({ scope, projects, pathname, forbidden, filter, setFilter, admin }: {
+function ScopedWorkloads({ scope, projects, pathname, forbidden, filter, setFilter, admin, toolbar }: {
   scope: WorkloadScope; projects: string[]; pathname: string; forbidden: () => void;
-  filter: string; setFilter: (value: string) => void; admin: boolean;
+  filter: string; setFilter: (value: string) => void; admin: boolean; toolbar: HTMLElement | null;
 }) {
   const cluster = scope.kind === 'cluster';
+  const [search, setSearch] = useState('');
   const [observed, setObserved] = useState<string[]>([]);
   const recordNamespaces = useCallback((items: WorkloadObject[]) => {
     const names = items.flatMap(item => item.metadata.namespace ? [item.metadata.namespace] : []);
@@ -187,14 +197,19 @@ function ScopedWorkloads({ scope, projects, pathname, forbidden, filter, setFilt
   return <WorkloadListContext.Provider value={handlers}>
     <ViewContext.Provider value={{
       now, metrics: metrics.data?.available && !metrics.isError ? metrics.data : undefined, events: eventProps,
-      admin, volumesReadable: volumesListed && volumesRead, namespaceState
+      admin, volumesReadable: volumesListed && volumesRead, namespaceState, search
     }}>
-      {cluster && <div className="field"><label htmlFor="workloads-namespace">Namespace</label>
-        <select id="workloads-namespace" value={filter} onChange={e => setFilter(e.target.value)}>
-          <option value="">All namespaces</option>
-          {namespaces.map(name => <option key={name}>{name}</option>)}
-        </select></div>}
-      <nav className="workload-tabs" aria-label="Workload types">{tabs.map(tab => <TabItem key={tab.id} tab={tab} active={tab === active} props={props} admin={admin} />)}</nav>
+      {toolbar && createPortal(<>
+        {cluster && <div className="pill-field"><label htmlFor="workloads-namespace">Namespace</label>
+          <select id="workloads-namespace" value={filter} onChange={e => setFilter(e.target.value)}>
+            <option value="">All namespaces</option>
+            {namespaces.map(name => <option key={name}>{name}</option>)}
+          </select></div>}
+        {active?.id === 'deployments' && <div className="search-field"><Icon name="search" size={16} />
+          <input type="search" aria-label="Filter deployments or images" placeholder="Filter deployments or images…"
+            value={search} onChange={e => setSearch(e.target.value)} /></div>}
+        <nav className="workload-tabs" aria-label="Workload types">{tabs.map(tab => <TabItem key={tab.id} tab={tab} active={tab === active} props={props} admin={admin} />)}</nav>
+      </>, toolbar)}
       {metricsMessage && <p role="status">Usage unavailable. {metricsMessage}</p>}
       {active ? <TabItem key={active.id} tab={active} active props={props} admin={admin} body />
         : <section>Unknown workload tab.</section>}

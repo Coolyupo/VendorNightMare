@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { adminPages, route } from './Sidebar';
+
+const icons: Record<string, IconName> = { Tenants: 'tenants', Users: 'users', Groups: 'groups', Settings: 'settings' };
 
 export function AccountMenu({ username, admin, onSignOut }: {
   username: string;
@@ -38,9 +40,9 @@ export function AccountMenu({ username, admin, onSignOut }: {
           setOpen(true);
           items()[0]?.focus();
         }
-      }}><Icon name="account" />{username}<Icon name="chevron" /></button>
+      }}><span className="account-avatar" aria-hidden="true">{username.slice(0, 1).toUpperCase()}</span>{username}<Icon name="chevron" size={16} /></button>
     {open && <div className="account-menu">
-      <p>{username}</p>
+      <p>{username}{admin && <small>Platform administrator</small>}</p>
       <div id={id} role="menu" aria-label={'Account actions for ' + username} ref={menu}
         onBlur={e => {
           if (!container.current?.contains(e.relatedTarget)) setOpen(false);
@@ -66,8 +68,8 @@ export function AccountMenu({ username, admin, onSignOut }: {
             entries[next]?.focus();
           }
         }}>
-        {[...(admin ? adminPages : []), 'Settings'].map(page => <Link key={page} to={route(page)} role="menuitem" tabIndex={-1} onClick={close}>{page}</Link>)}
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => { close(); onSignOut(); }}>Sign out</button>
+        {[...(admin ? adminPages : []), 'Settings'].map(page => <Link key={page} to={route(page)} role="menuitem" tabIndex={-1} onClick={close}><Icon name={icons[page]} size={18} />{page}</Link>)}
+        <button type="button" role="menuitem" tabIndex={-1} onClick={() => { close(); onSignOut(); }}><Icon name="signout" size={18} />Sign out</button>
       </div>
     </div>}
   </div>;

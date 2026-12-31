@@ -22,6 +22,10 @@ const resources: Resource[] = [
   ['apps', 'statefulsets', 'StatefulSet', true],
   ['apps', 'daemonsets', 'DaemonSet', true],
   ['apps', 'replicasets', 'ReplicaSet', true],
+  ['apps', 'controllerrevisions', 'ControllerRevision', true],
+  ['batch', 'jobs', 'Job', true],
+  ['batch', 'cronjobs', 'CronJob', true],
+  ['policy', 'poddisruptionbudgets', 'PodDisruptionBudget', true],
   ['networking.k8s.io', 'ingresses', 'Ingress', true],
   ['networking.k8s.io', 'networkpolicies', 'NetworkPolicy', true],
   ['discovery.k8s.io', 'endpointslices', 'EndpointSlice', true],
@@ -205,6 +209,12 @@ for (const [idx, nodeName] of ['worker-1', 'worker-2'].entries()) {
     },
   });
 }
+
+// One more component than fits on the first page
+putObj('daemonsets', 'kube-system', {
+  metadata: { name: 'kube-proxy', uid: 'ds-kube-proxy' },
+  status: { desiredNumberScheduled: 2, numberReady: 2 },
+});
 
 for (const [comp, cpu, mem] of [
   ['kube-apiserver', '250m', '512Mi'],
@@ -423,7 +433,7 @@ putObj('catalogsources', '', {
   },
   status: {
     lastSyncTime: '2026-12-31T08:00:00Z',
-    templateCount: 4,
+    templateCount: 8,
     conditions: [
       { type: 'Syncing', status: 'False', reason: 'Idle', observedGeneration: 1 },
       { type: 'Ready', status: 'True', reason: 'Synced', observedGeneration: 1 },
@@ -555,6 +565,17 @@ putObj('catalogtemplates', '', {
     detailRef: 'community-plain',
   },
 });
+
+// Enough charts for a second page
+for (const [chart, displayName] of [['queue-worker', 'Queue Worker'], ['redis-cache', 'Redis Cache'], ['scheduler', 'Scheduler'], ['web-proxy', 'Web Proxy']]) {
+  putObj('catalogtemplates', '', {
+    metadata: { name: `local-${chart}-1-0-0`, uid: `tpl-${chart}`, creationTimestamp: createdAt },
+    spec: {
+      sourceName: 'local', chart, version: '1.0.0', digest: '7'.repeat(64), displayName,
+      category: 'Utilities', description: `${displayName} for the mock Console.`, created: '2026-12-03T08:00:00Z',
+    },
+  });
+}
 
 putObj('catalogchartdetails', '', {
   metadata: { name: 'local-demo', uid: 'dtl-local-demo', creationTimestamp: createdAt },

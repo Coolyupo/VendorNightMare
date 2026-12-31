@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Resource } from '../../api/discovery';
+import { Icon } from '../../components/Icon';
+import { Pagination, usePagination } from '../../components/Pagination';
 import { reviewAccess } from '../../rbac/Can';
 import { Resources } from '../Resources';
 import {
@@ -9,6 +11,7 @@ import {
   isExcludedResource,
   parseExplorerPath,
   resourceKey,
+  type GroupedResources,
 } from './groups';
 import './explorer.css';
 
@@ -21,6 +24,43 @@ export interface ExplorerProps {
   isLoading: boolean;
   namespace?: string;
   pathname: string;
+}
+
+/** `group` holds only resources the user may list, so the count and pages reveal nothing else. */
+function ExplorerGroup({ group, duplicateKinds, search }: {
+  group: GroupedResources;
+  duplicateKinds: Set<string>;
+  search: string;
+}) {
+  const pager = usePagination(group.items, 6, search.trim());
+  return (
+    <section aria-label={group.category}>
+      <header>
+        <h2>{group.category}</h2>
+        <span className="chip mono">{group.items.length} {group.items.length === 1 ? 'kind' : 'kinds'}</span>
+      </header>
+      <ul className="explorer-grid">
+        {pager.items.map((r) => {
+          const groupLabel = r.group || 'core';
+          const heading = duplicateKinds.has(r.kind) ? `${r.kind} (${groupLabel})` : r.kind;
+          return (
+            <li key={resourceKey(r.group, r.name)}>
+              <Link className="explorer-card" to={explorerPath(r)}>
+                <span className="explorer-card-title">{heading}</span>
+                <span className="explorer-card-meta">
+                  {r.name} · {groupLabel} · {r.version}
+                </span>
+                <span className={`chip${r.namespaced ? ' explorer-namespaced' : ''}`}>
+                  {r.namespaced ? 'Namespaced' : 'Cluster'}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {pager.pageCount > 1 && <Pagination pager={pager} label={group.category} noun="kinds" />}
+    </section>
+  );
 }
 
 export function Explorer({ resources, isLoading, namespace, pathname }: ExplorerProps) {
@@ -228,16 +268,19 @@ export function Explorer({ resources, isLoading, namespace, pathname }: Explorer
 
   return (
     <div className="explorer">
-      <section aria-label="Explorer search">
+      <section aria-label="Explorer search" className="explorer-search">
         <div className="field explorer-search-bar">
           <label htmlFor="explorer-search">Search resources</label>
-          <input
-            id="explorer-search"
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by kind, resource name, or API group"
-          />
+          <div className="search-field">
+            <Icon name="search" size={18} />
+            <input
+              id="explorer-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter by kind, resource name, or API group"
+            />
+          </div>
           {search && (
             <button type="button" className="text" onClick={() => setSearch('')}>
               Clear
@@ -278,30 +321,7 @@ export function Explorer({ resources, isLoading, namespace, pathname }: Explorer
         </section>
       ) : (
         groups.map((group) => (
-          <section key={group.category} aria-label={group.category}>
-            <h2>{group.category}</h2>
-            <ul className="explorer-grid">
-              {group.items.map((r) => {
-                const groupLabel = r.group || 'core';
-                const heading = duplicateKinds.has(r.kind)
-                  ? `${r.kind} (${groupLabel})`
-                  : r.kind;
-                return (
-                  <li key={resourceKey(r.group, r.name)}>
-                    <Link className="explorer-card" to={explorerPath(r)}>
-                      <span className="explorer-card-title">{heading}</span>
-                      <span className="explorer-card-meta">
-                        {r.name} · {groupLabel} · {r.version}
-                      </span>
-                      <span className="explorer-card-scope">
-                        {r.namespaced ? 'Namespaced' : 'Cluster'}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          <ExplorerGroup key={group.category} group={group} duplicateKinds={duplicateKinds} search={search} />
         ))
       )}
     </div>

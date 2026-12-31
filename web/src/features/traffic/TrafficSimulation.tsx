@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, segment } from '../../api/client';
+import { Icon } from '../../components/Icon';
 import type { Access } from '../../rbac/Can';
 import { isPodTerminated } from '../overview/data';
 import { pods as podsResource, type PodObject, type WorkloadObject } from '../workloads/data';
@@ -232,10 +233,16 @@ export function TrafficSimulation({ simulation, onRun }: {
 
   return (
     <section className="traffic-simulation" aria-label="Path simulation">
-      <h2>Path simulation</h2>
-      <p className="traffic-hint">
-        Results are inferred from cluster configuration. They are not real packets or live traffic, and CiliumNetworkPolicy is not included.
-      </p>
+      <header>
+        <div>
+          <h2>Path Simulation</h2>
+          <p className="section-hint">
+            Results are inferred from cluster configuration. They are not real packets or live traffic, and CiliumNetworkPolicy is not included.
+          </p>
+        </div>
+        {/* The result below announces the same verdict. */}
+        {result && !simulation.pending && <span aria-hidden="true"><StatusBadge status={result.status} /></span>}
+      </header>
       <form onSubmit={(event) => {
         event.preventDefault();
         if (!ready) return;
@@ -307,7 +314,7 @@ export function TrafficSimulation({ simulation, onRun }: {
           </select>
         </label>
         <div className="traffic-simulation-actions">
-          <button className="filled" disabled={!ready}>Simulate</button>
+          <button className="filled icon-label" disabled={!ready}><Icon name="play" size={16} />Simulate</button>
           {simulation.submitted && <button type="button" className="text" onClick={simulation.clear}>Clear simulation</button>}
         </div>
       </form>

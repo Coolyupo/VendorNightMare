@@ -20,6 +20,7 @@ import {
   type ServiceObject,
 } from './resources';
 import { buildTopology, overlaySimulation, type TopologyNode } from './topology';
+import { ServiceFlows } from './ServiceFlows';
 import { TrafficGraph } from './TrafficGraph';
 import { TrafficSimulation, useTrafficSimulation } from './TrafficSimulation';
 import {
@@ -199,14 +200,7 @@ function ProjectTraffic({
       {activeTab === null && <section>Unknown traffic tab.</section>}
 
       {activeTab === 'topology' && (
-        <section aria-label="Traffic topology">
-          <header className="traffic-header">
-            <h2>Flow topology</h2>
-            <p className="traffic-hint">
-              Select a node to highlight connected upstream and downstream paths. Press Esc to clear.
-            </p>
-          </header>
-
+        <>
           {failedSources.length > 0 && (
             <p role="alert" className="traffic-warning">
               Could not load {failedSources.join(', ')}. Breakpoints depending on unavailable data are not evaluated.
@@ -214,106 +208,119 @@ function ProjectTraffic({
           )}
 
           {coreLoading ? (
-            <p role="status">Loading traffic topology…</p>
+            <section>
+              <p role="status">Loading traffic topology…</p>
+            </section>
           ) : isEmptyProject ? (
-            <div className="traffic-empty">
+            <section>
               <p>No Ingresses, Services, or Endpoints are configured in {namespace}.</p>
               {policyList.items.length > 0 && (
-                <p>
+                <p className="traffic-empty">
                   This project has {policyList.items.length}{' '}
                   {policyList.items.length === 1 ? 'NetworkPolicy' : 'NetworkPolicies'}.{' '}
                   <Link to="/traffic/network-policies">View Network Policies</Link>
                 </p>
               )}
-            </div>
+            </section>
           ) : (
             <>
-              <TrafficGraph
-                topology={topology}
-                selected={selected}
-                onSelect={setSelected}
-                highlightedPath={path}
-              />
-
-              {selectedNode && (
-                <section className="traffic-summary" aria-label="Selected node summary">
-                  <header className="traffic-summary-header">
-                    <div>
-                      <h3>
-                        {selectedNode.name}
-                        {selectedNode.missing ? ' (missing)' : ''}
-                      </h3>
-                      <p className="traffic-summary-type">
-                        {selectedNode.type} · {selectedNode.namespace || namespace}
-                      </p>
-                    </div>
-                    <div className="traffic-summary-actions">
-                      {selectedTarget &&
-                        (selectedNode.type === 'pod' ? (
-                          <TrafficPodActions
-                            pod={selectedTarget.item as PodObject}
-                            namespace={selectedNode.namespace || namespace}
-                            refresh={selectedTarget.refresh}
-                          />
-                        ) : (
-                          <ResourceActions
-                            resource={selectedTarget.resource}
-                            item={selectedTarget.item}
-                            scope={scope}
-                            refresh={selectedTarget.refresh}
-                          />
-                        ))}
-                      <button type="button" className="text" onClick={() => setSelected(null)}>
-                        Clear selection
-                      </button>
-                    </div>
-                  </header>
-
-                  <dl className="resource-facts">
-                    <dt>Details</dt>
-                    <dd>{selectedNode.details.length ? selectedNode.details.join(' · ') : '—'}</dd>
-                    {selectedNode.simulated && (
-                      <>
-                        <dt>Simulation</dt>
-                        <dd>This source is shown only for the simulation. It is not part of the discovered topology.</dd>
-                      </>
-                    )}
-                    {selectedNode.type === 'pod' && !selectedNode.resolved && !selectedNode.simulated && (
-                      <>
-                        <dt>Reference</dt>
-                        <dd>
-                          Pod identity could not be verified in {namespace}; resource actions are
-                          disabled.
-                        </dd>
-                      </>
-                    )}
-                    {selectedNode.policies && (
-                      <>
-                        <dt>Network Policies</dt>
-                        <dd>
-                          {selectedNode.policies.length ? selectedNode.policies.join(', ') : 'None'}
-                        </dd>
-                      </>
-                    )}
-                    {selectedNode.breakpoints.length > 0 && (
-                      <>
-                        <dt>Breakpoints</dt>
-                        <dd>
-                          <ul className="traffic-breakpoint-list">
-                            {selectedNode.breakpoints.map((bp) => (
-                              <li key={bp.kind}>{bp.message}</li>
-                            ))}
-                          </ul>
-                        </dd>
-                      </>
-                    )}
-                  </dl>
-                </section>
-              )}
               <TrafficSimulation simulation={simulation} onRun={clearSelection} />
+              <ServiceFlows topology={discovered} endpointsLoaded={snapshot.endpointSlices.loaded} />
+              <section aria-label="Traffic topology">
+                <header>
+                  <div>
+                    <h2>Full topology</h2>
+                    <p className="section-hint">
+                      Select a node to highlight connected upstream and downstream paths. Press Esc to clear.
+                    </p>
+                  </div>
+                </header>
+                <TrafficGraph
+                  topology={topology}
+                  selected={selected}
+                  onSelect={setSelected}
+                  highlightedPath={path}
+                />
+
+                {selectedNode && (
+                  <section className="traffic-summary" aria-label="Selected node summary">
+                    <header className="traffic-summary-header">
+                      <div>
+                        <h3>
+                          {selectedNode.name}
+                          {selectedNode.missing ? ' (missing)' : ''}
+                        </h3>
+                        <p className="traffic-summary-type">
+                          {selectedNode.type} · {selectedNode.namespace || namespace}
+                        </p>
+                      </div>
+                      <div className="traffic-summary-actions">
+                        {selectedTarget &&
+                          (selectedNode.type === 'pod' ? (
+                            <TrafficPodActions
+                              pod={selectedTarget.item as PodObject}
+                              namespace={selectedNode.namespace || namespace}
+                              refresh={selectedTarget.refresh}
+                            />
+                          ) : (
+                            <ResourceActions
+                              resource={selectedTarget.resource}
+                              item={selectedTarget.item}
+                              scope={scope}
+                              refresh={selectedTarget.refresh}
+                            />
+                          ))}
+                        <button type="button" className="text" onClick={() => setSelected(null)}>
+                          Clear selection
+                        </button>
+                      </div>
+                    </header>
+
+                    <dl className="resource-facts">
+                      <dt>Details</dt>
+                      <dd>{selectedNode.details.length ? selectedNode.details.join(' · ') : '—'}</dd>
+                      {selectedNode.simulated && (
+                        <>
+                          <dt>Simulation</dt>
+                          <dd>This source is shown only for the simulation. It is not part of the discovered topology.</dd>
+                        </>
+                      )}
+                      {selectedNode.type === 'pod' && !selectedNode.resolved && !selectedNode.simulated && (
+                        <>
+                          <dt>Reference</dt>
+                          <dd>
+                            Pod identity could not be verified in {namespace}; resource actions are
+                            disabled.
+                          </dd>
+                        </>
+                      )}
+                      {selectedNode.policies && (
+                        <>
+                          <dt>Network Policies</dt>
+                          <dd>
+                            {selectedNode.policies.length ? selectedNode.policies.join(', ') : 'None'}
+                          </dd>
+                        </>
+                      )}
+                      {selectedNode.breakpoints.length > 0 && (
+                        <>
+                          <dt>Breakpoints</dt>
+                          <dd>
+                            <ul className="traffic-breakpoint-list">
+                              {selectedNode.breakpoints.map((bp) => (
+                                <li key={bp.kind}>{bp.message}</li>
+                              ))}
+                            </ul>
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  </section>
+                )}
+              </section>
             </>
           )}
-        </section>
+        </>
       )}
 
       {activeTab === 'ingresses' && (

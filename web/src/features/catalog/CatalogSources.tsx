@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { Dialog } from '../../components/Dialog';
+import { Icon } from '../../components/Icon';
 import { TableScroll } from '../../components/TableScroll';
 import { reviewAccess } from '../../rbac/Can';
 import {
@@ -116,20 +117,17 @@ function serializeAffected(list: AffectedReleaseRef[]): string {
   return list.map((r) => `${r.namespace}/${r.name}`).join('\n');
 }
 
-export function CatalogSources({
-  permissions,
-  onTemplatesChanged,
-}: {
-  permissions: ReturnType<typeof useCatalogSourcePermissions>;
-  onTemplatesChanged: () => Promise<unknown>;
-}) {
-  const client = useQueryClient();
-  const [editor, setEditor] = useState<{ mode: 'create' } | { mode: 'edit'; source: CatalogSource } | null>(null);
-  const [deleting, setDeleting] = useState<CatalogSource | null>(null);
+type SourcePermissions = ReturnType<typeof useCatalogSourcePermissions>;
 
+/** Reads sources for users who may list them and reloads charts after each finished sync. */
+export function useCatalogSources(
+  permissions: SourcePermissions,
+  active: boolean,
+  onTemplatesChanged: () => Promise<unknown>,
+) {
   const sourcesQuery = useQuery({
     queryKey: ['catalog', 'sources'],
-    enabled: permissions.canList,
+    enabled: active && permissions.canList,
     queryFn: async ({ signal }): Promise<CatalogSource[]> =>
       (await api(sourcesPath(), 'GET', undefined, {}, signal)).items ?? [],
     refetchInterval: (q) => {
@@ -164,6 +162,54 @@ export function CatalogSources({
     prevSyncSig.current = syncSig;
   }, [syncSig, onTemplatesChanged]);
 
+  return sourcesQuery;
+}
+
+/** Create button with its dialog, shared by the Charts and Sources views. */
+export function AddCatalogSource({
+  permissions,
+  onTemplatesChanged,
+}: {
+  permissions: SourcePermissions;
+  onTemplatesChanged: () => Promise<unknown>;
+}) {
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  if (!permissions.canCreate) return null;
+  return (
+    <>
+      <button type="button" className="filled icon-label" onClick={() => setOpen(true)}>
+        <Icon name="add" size={16} />
+        Add source
+      </button>
+      {open && (
+        <SourceEditorDialog
+          mode="create"
+          onClose={() => setOpen(false)}
+          onSaved={async () => {
+            setOpen(false);
+            await client.invalidateQueries({ queryKey: ['catalog', 'sources'] });
+            await onTemplatesChanged();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function CatalogSources({
+  permissions,
+  sourcesQuery,
+  onTemplatesChanged,
+}: {
+  permissions: SourcePermissions;
+  sourcesQuery: ReturnType<typeof useCatalogSources>;
+  onTemplatesChanged: () => Promise<unknown>;
+}) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState<CatalogSource | null>(null);
+  const [deleting, setDeleting] = useState<CatalogSource | null>(null);
+
   if (permissions.checking) {
     return (
       <section>
@@ -189,11 +235,7 @@ export function CatalogSources({
     <section aria-label="Catalog sources">
       <header className="catalog-section-header">
         <h2>Chart sources</h2>
-        {permissions.canCreate && (
-          <button type="button" className="filled" onClick={() => setEditor({ mode: 'create' })}>
-            Add source
-          </button>
-        )}
+        <AddCatalogSource permissions={permissions} onTemplatesChanged={onTemplatesChanged} />
       </header>
 
       {sourcesQuery.error && <p role="alert">{sourcesQuery.error.message}</p>}
@@ -239,7 +281,7 @@ export function CatalogSources({
                           {permissions.canEdit && (
                             <button
                               type="button"
-                              onClick={() => setEditor({ mode: 'edit', source: src })}
+                              onClick={() => setEditing(src)}
                             >
                               Edit
                             </button>
@@ -260,13 +302,13 @@ export function CatalogSources({
         </TableScroll>
       )}
 
-      {editor && (
+      {editing && (
         <SourceEditorDialog
-          mode={editor.mode}
-          source={editor.mode === 'edit' ? editor.source : undefined}
-          onClose={() => setEditor(null)}
+          mode="edit"
+          source={editing}
+          onClose={() => setEditing(null)}
           onSaved={async () => {
-            setEditor(null);
+            setEditing(null);
             await client.invalidateQueries({ queryKey: ['catalog', 'sources'] });
             await onTemplatesChanged();
           }}

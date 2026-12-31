@@ -11,6 +11,7 @@ import {
   RouterProvider,
   useRouterState,
 } from '@tanstack/react-router';
+import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { cache, identify } from '../../api/client';
 import { Catalog } from './Catalog';
@@ -188,7 +189,53 @@ it('hides actions from read-only users', async () => {
   render(view('team-a'));
   expect(await within(await findReleases()).findByText('shop')).toBeTruthy();
   await waitFor(() => expect(cache.getQueryState(['rules', 'team-a'])?.status).toBe('success'));
-  await waitFor(() => expect(screen.queryAllByRole('button')).toEqual([]));
+  await waitFor(() => expect(screen.queryAllByRole('button', { name: /^(Install|Upgrade|Delete|Add source)/ })).toEqual([]));
+});
+
+const moreCharts = () => {
+  for (let i = 0; i < 8; i++) {
+    const plain = state.templates.find((t) => t.spec.chart === 'plain')!;
+    state.templates.push({ metadata: { name: `x-${i}` }, spec: { ...plain.spec, chart: `x-${i}`, displayName: `x-${i}`, category: 'Extra' } });
+  }
+};
+
+it('pages charts for read-only users and returns to page 1 on a filter, page size or project change', async () => {
+  state.readOnly = true;
+  moreCharts();
+  const { rerender } = render(view('team-a'));
+  expect(await screen.findByText('Showing 1–8 of 10 charts')).toBeTruthy();
+  const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  next();
+  expect(screen.getByText('Showing 9–10 of 10 charts')).toBeTruthy();
+  type('Category', 'Extra');
+  expect(screen.getByText('Showing 1–8 of 8 charts')).toBeTruthy();
+  type('Category', '');
+  next();
+  type('Per page', '16');
+  expect(screen.getByText('Showing 1–10 of 10 charts')).toBeTruthy();
+  type('Per page', '8');
+  next();
+  rerender(view('team-b'));
+  expect(await screen.findByText('Showing 1–8 of 10 charts')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Install/ })).toBeNull();
+});
+
+it.each([true, false])('gates the source summary by list and the add button by create (create: %s)', async (canCreate) => {
+  state.sourceAdmin = true;
+  server.use(http.post('*/selfsubjectaccessreviews', async ({ request }) => {
+    const body = (await request.clone().json()) as any;
+    const { resource, verb } = body.spec.resourceAttributes;
+    if (resource === 'catalogsources') return HttpResponse.json({ status: { allowed: verb === 'list' || verb === 'create' && canCreate } });
+  }));
+  render(view('team-a'));
+  expect(await screen.findByText('Synced')).toBeTruthy();
+  if (canCreate) {
+    await click('Add source');
+    expect(screen.getByRole('dialog', { name: 'Add chart source' })).toBeTruthy();
+  } else {
+    await waitFor(() => expect(cache.getQueryState(['catalog', 'sources-access', 'create'])?.status).toBe('success'));
+    expect(screen.queryByRole('button', { name: 'Add source' })).toBeNull();
+  }
 });
 
 it('shows server refusals and failed deployments', async () => {

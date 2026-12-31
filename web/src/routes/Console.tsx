@@ -12,8 +12,17 @@ import { Overview } from '../features/overview/Overview';
 import { Sidebar, pages, adminPages, route } from '../layouts/Sidebar';
 import { AccountMenu } from '../layouts/AccountMenu';
 import { Icon } from '../components/Icon';
-import { useApplyTheme, type ThemePreference } from '../theme';
+import { useApplyTheme, useResolvedTheme, type ThemePreference } from '../theme';
 import { useAllowed } from '../rbac/Can';
+
+/** Pages whose heading differs from their navigation label. */
+const headings: Record<string, { title?: string; description: string }> = {
+  Overview: { title: 'Cluster Health & Telemetry', description: 'Current health, capacity and events for the resources you can access.' },
+  Workloads: { description: 'Manage deployments, pods, autoscaling, storage and configuration.' },
+  Traffic: { title: 'Traffic & Service Mesh', description: 'Inspect Service-to-Pod flows and network policies, and simulate a path.' },
+  Catalog: { title: 'Helm Catalog', description: 'Browse synced charts and manage releases in the selected project.' },
+  Explorer: { title: 'API Resource Explorer', description: 'Browse Kubernetes resource kinds by API group and scope.' }
+};
 
 const listen = (fn: () => void) => {
   window.addEventListener('identity', fn);
@@ -47,7 +56,7 @@ function Login({ loading }: { loading: boolean }) {
         error(String(e));
       }
     }}>
-      <strong className="brand"><Icon name="brand" /> Akuma</strong>
+      <strong className="brand"><span className="brand-mark"><Icon name="brand" /></span>Akuma</strong>
       <h1>Cluster sign in</h1>
       <label>Username<input name="username" autoComplete="username" required /></label>
       <label>Password<input name="password" autoComplete="current-password" type="password" required /></label>
@@ -77,6 +86,8 @@ function Workspace({ username }: { username: string }) {
   const profile = useQuery({ queryKey: ['me'], queryFn: () => api(me) });
   const theme: ThemePreference = profile.isError ? 'dark' : profile.data?.preference?.theme ?? 'dark';
   useApplyTheme(theme);
+  const nextTheme = useResolvedTheme() === 'dark' ? 'light' : 'dark';
+  const heading = headings[page];
   const admin = useAllowed({ verb: 'list', group: 'iam.akuma.io', resource: 'users' });
   const adminPage = pathname.startsWith('/admin/');
   const needsDiscovery = page === 'Explorer' || adminPage && admin;
@@ -108,6 +119,11 @@ function Workspace({ username }: { username: string }) {
     }
   }
 
+  const saveTheme = (next: string) => act(async () => {
+    await preference({ theme: next });
+    await profile.refetch();
+  });
+
   function content() {
     if (adminPage && !admin) return <section>Access denied</section>;
     if (page === 'Workloads') return <Workloads namespace={namespace} projects={names} pathname={pathname} />;
@@ -119,13 +135,7 @@ function Workspace({ username }: { username: string }) {
       <h2>Preferences</h2>
       <div className="field">
         <label htmlFor="theme-select">Theme</label>
-        <select id="theme-select" value={theme} onChange={e => {
-          const next = e.target.value;
-          void act(async () => {
-            await preference({ theme: next });
-            await profile.refetch();
-          });
-        }}>{['Dark', 'Light', 'System'].map(v => <option key={v} value={v.toLowerCase()}>{v}</option>)}</select>
+        <select id="theme-select" value={theme} onChange={e => void saveTheme(e.target.value)}>{['Dark', 'Light', 'System'].map(v => <option key={v} value={v.toLowerCase()}>{v}</option>)}</select>
       </div>
       <h2>Change password</h2>
       <form className="form-actions" onSubmit={e => {
@@ -153,19 +163,27 @@ function Workspace({ username }: { username: string }) {
     <Sidebar active={page} pathname={pathname} />
     <main>
       <header className="top">
-        <span>Local cluster</span>
-        <AccountMenu username={username} admin={admin} onSignOut={() => void act(async () => {
-          await api('/auth/logout', 'POST');
-          identify(null);
-        })} />
+        <span className="breadcrumb">Local cluster<span aria-hidden="true">/</span><strong>{page}</strong></span>
+        <div className="top-controls">
+          <button type="button" className="icon-label" aria-label={`Switch to ${nextTheme === 'light' ? 'Light' : 'Dark'} theme`} onClick={() => void saveTheme(nextTheme)}>
+            <Icon name={nextTheme} size={18} />{nextTheme === 'light' ? 'Light' : 'Dark'}
+          </button>
+          <div className="pill-field">
+            <label htmlFor="project-select">Project</label>
+            <select id="project-select" value={namespace || ''} onChange={e => choose(e.target.value)}>
+              {names.map(n => <option key={n}>{n}</option>)}
+            </select>
+          </div>
+          <AccountMenu username={username} admin={admin} onSignOut={() => void act(async () => {
+            await api('/auth/logout', 'POST');
+            identify(null);
+          })} />
+        </div>
       </header>
       <header className="page-header">
-        <h1 tabIndex={-1}>{page}</h1>
-        <div className="field">
-          <label htmlFor="project-select">Project</label>
-          <select id="project-select" value={namespace || ''} onChange={e => choose(e.target.value)}>
-            {names.map(n => <option key={n}>{n}</option>)}
-          </select>
+        <div>
+          <h1 tabIndex={-1}>{heading?.title ?? page}</h1>
+          {heading && <p>{heading.description}</p>}
         </div>
       </header>
       {workspaceError && <p role="alert">{String(workspaceError)}</p>}

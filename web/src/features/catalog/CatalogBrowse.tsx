@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../../components/Icon';
+import { Pagination, usePagination } from '../../components/Pagination';
 import {
   catalogChartPath,
   safeHttpUrl,
@@ -84,6 +85,7 @@ export function CatalogBrowse({
     });
   }, [available, query, sourceFilter, categoryFilter]);
 
+  const pager = usePagination(filtered, 8, JSON.stringify([query.trim(), sourceFilter, categoryFilter]));
   const hasFilters = Boolean(query.trim() || sourceFilter || categoryFilter);
 
   return (
@@ -101,25 +103,25 @@ export function CatalogBrowse({
       ) : (
         <>
           <div className="catalog-filters" role="search" aria-label="Filter charts">
-            <div className="field catalog-search-field">
-              <label htmlFor="catalog-search">Search charts</label>
+            <div className="search-field">
+              <Icon name="search" size={18} />
               <input
-                id="catalog-search"
                 type="search"
+                aria-label="Search charts"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by name or description"
+                placeholder="Search charts by name or description…"
               />
             </div>
 
-            <div className="field">
+            <div className="pill-field">
               <label htmlFor="catalog-source-filter">Source</label>
               <select
                 id="catalog-source-filter"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
               >
-                <option value="">All sources</option>
+                <option value="">All</option>
                 {sources.map((src) => (
                   <option key={src} value={src}>
                     {src}
@@ -128,19 +130,30 @@ export function CatalogBrowse({
               </select>
             </div>
 
-            <div className="field">
+            <div className="pill-field">
               <label htmlFor="catalog-category-filter">Category</label>
               <select
                 id="catalog-category-filter"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
               >
-                <option value="">All categories</option>
+                <option value="">All</option>
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div className="pill-field">
+              <label htmlFor="catalog-page-size">Per page</label>
+              <select
+                id="catalog-page-size"
+                value={pager.size}
+                onChange={(e) => pager.setSize(Number(e.target.value))}
+              >
+                {[8, 16, 32].map((size) => <option key={size}>{size}</option>)}
               </select>
             </div>
 
@@ -165,7 +178,7 @@ export function CatalogBrowse({
             </p>
           ) : (
             <div className="catalog-grid">
-              {filtered.map((group) => {
+              {pager.items.map((group) => {
                 const latest = group.versions[0];
                 const { displayName, version, appVersion, sourceName, category, description, icon } =
                   latest.spec;
@@ -189,15 +202,12 @@ export function CatalogBrowse({
                       </div>
                     </div>
 
-                    <div className="catalog-card-tags">
-                      <span className="catalog-chip">{sourceName}</span>
-                      {category && <span className="catalog-chip">{category}</span>}
-                    </div>
+                    {category && <span className="catalog-chip">{category}</span>}
+                    {description && <p className="catalog-card-desc" title={description}>{description}</p>}
 
-                    {description && <p className="catalog-card-desc">{description}</p>}
-
-                    {canInstall && (
-                      <div className="catalog-card-actions">
+                    <div className="catalog-card-actions">
+                      <span className="catalog-card-source">{sourceName}</span>
+                      {canInstall && (
                         <button
                           type="button"
                           className="filled"
@@ -206,13 +216,14 @@ export function CatalogBrowse({
                         >
                           Install
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </article>
                 );
               })}
             </div>
           )}
+          <Pagination pager={pager} label="Charts" noun="charts" />
         </>
       )}
     </section>
