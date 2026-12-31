@@ -16,7 +16,7 @@
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** [審查通過](../02-peer-review/neon-review-task-103.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** [審查通過](../02-peer-review/neon-review-task-104.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** [審查通過](../02-peer-review/sol-review-task-105-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-106` | Traffic 路徑模擬 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-106` | Traffic 路徑模擬 | opus | [sol v1](../01-planning/sol-plan-task-106.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-107` | Catalog 後端同步與資料 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-108` | Catalog 介面與來源管理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-109` | 部署、dev 範例與 build 腳本 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -67,3 +67,6 @@
 | 2026-12-31 10:11 | task-105 | CODE_REVIEW | **Reviewer：sol（gpt-6.2-sol）**，run 0113，approve：Pod 刪除已以原 UID 為前置條件，回歸測試確認同名替代 Pod 保留；116 項測試與模擬瀏覽器驗證全數通過，無未解 Major。 |
 | 2026-12-31 10:12 | task-105 | HANDOFF | **Implementer：neon（gemini-4-neon-high）**，run 0114，done：完成 task-105 驗收卡 v3 與 walkthrough 交接文件（未改動產品檔案） |
 | 2026-12-31 10:15 | task-105 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0115，approve：task-105 驗收卡 v3 全部 5 條實測通過（Traffic 四類資源與 Service CRUD 及 alice 唯讀、流向圖高亮／無 opacity 淡化／YAML／Esc 與 Pod UID 刪除前置條件、四類斷點與 team-b 空狀態、Explorer 分組搜尋排除去重與 dev 隔離及 Widget CRUD、全站品質與 1440px/390px 截圖），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 10:16 | task-106 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0116，done：依輪替提議指派 task-106 角色：Planner=sol、Implementer=opus、Reviewer=neon。 |
+| 2026-12-31 10:18 | task-106 | PLAN | **Planner：sol（gpt-6.2-sol）**，run 0117，done：task-106 計畫 v1 完成，涵蓋依權限讀取來源、逐 Endpoint 的 NetworkPolicy 判定、四類未知原因、流向圖高亮與離線驗收。 |
+| 2026-12-31 10:19 | task-106 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0118，approve：task-106 計畫 v1 完整涵蓋需求 25–27 與 AC25–27，純函式 NetworkPolicy 模擬引擎精確處理 EndpointSlice port 對應、目的 Pod 具名 port 解析、標準聯集／交集語意、四種 Undetermined 條件（含權限不足不誤放行與 Ingress 改選 controller Pod 提示）及多後端情境，13 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
