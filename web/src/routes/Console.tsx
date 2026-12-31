@@ -62,6 +62,7 @@ function Workspace({ username }: { username: string }) {
   const page = pathname === '/' ? 'Overview'
     : /^\/workloads(?:\/|$)/.test(pathname) ? 'Workloads'
     : /^\/traffic(?:\/|$)/.test(pathname) ? 'Traffic'
+    : /^\/catalog(?:\/|$)/.test(pathname) ? 'Catalog'
     : /^\/explorer(?:\/|$)/.test(pathname) ? 'Explorer'
     : [...pages, ...adminPages, 'Settings'].find(p => route(p) === pathname) ?? 'Unknown page';
   const [ns, choose] = useState('');
@@ -113,7 +114,7 @@ function Workspace({ username }: { username: string }) {
     if (page === 'Overview') return <Overview namespace={namespace} username={username} />;
     if (page === 'Traffic') return <Traffic namespace={namespace} pathname={pathname} />;
     if (page === 'Explorer') return <Explorer resources={discovery.data?.resources || []} isLoading={discovery.isLoading} namespace={namespace} pathname={pathname} />;
-    if (page === 'Catalog') return <Catalog key={namespace} ns={namespace || ''} />;
+    if (page === 'Catalog') return <Catalog key={namespace} ns={namespace || ''} pathname={pathname} />;
     if (page === 'Settings') return <section>
       <h2>Preferences</h2>
       <div className="field">

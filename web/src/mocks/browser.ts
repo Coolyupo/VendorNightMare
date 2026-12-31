@@ -30,7 +30,9 @@ const resources: Resource[] = [
   ['tenancy.akuma.io', 'tenants', 'Tenant', false],
   ['iam.akuma.io', 'users', 'User', false],
   ['iam.akuma.io', 'groups', 'Group', false],
+  ['catalog.akuma.io', 'catalogsources', 'CatalogSource', false],
   ['catalog.akuma.io', 'catalogtemplates', 'CatalogTemplate', false],
+  ['catalog.akuma.io', 'catalogchartdetails', 'CatalogChartDetail', false],
   ['catalog.akuma.io', 'catalogreleases', 'CatalogRelease', true],
 ].map(([g, n, k, ns]) => ({
   group: String(g),
@@ -84,7 +86,6 @@ const sampleNames: Record<string, string[]> = {
   tenants: ['team-a'],
   widgets: ['sample'],
   groups: ['developers'],
-  catalogtemplates: ['demo-1'],
 };
 
 for (const r of resources) {
@@ -402,6 +403,261 @@ putObj('storageclasses', '', {
   provisioner: 'kubernetes.io/no-provisioner',
 });
 
+// Seed CatalogSources, separated CatalogTemplates (no readme/defaultValues), CatalogChartDetails, and cross-namespace CatalogReleases
+const demoSchema = {
+  type: 'object',
+  required: ['color'],
+  properties: {
+    color: { type: 'string', enum: ['red', 'blue'] },
+    replicas: { type: 'integer', default: 1 },
+  },
+};
+
+putObj('catalogsources', '', {
+  metadata: { name: 'local', uid: 'src-local-uid', generation: 1, creationTimestamp: createdAt },
+  spec: {
+    displayName: 'Local Charts',
+    url: 'https://charts.akuma.local',
+    sourceType: 'helm-repo',
+    syncIntervalSeconds: 300,
+  },
+  status: {
+    lastSyncTime: '2026-12-31T08:00:00Z',
+    templateCount: 4,
+    conditions: [
+      { type: 'Syncing', status: 'False', reason: 'Idle', observedGeneration: 1 },
+      { type: 'Ready', status: 'True', reason: 'Synced', observedGeneration: 1 },
+    ],
+  },
+});
+
+putObj('catalogsources', '', {
+  metadata: { name: 'community', uid: 'src-community-uid', generation: 1, creationTimestamp: createdAt },
+  spec: {
+    displayName: 'Community Charts',
+    url: 'https://charts.community.example',
+    sourceType: 'helm-repo',
+    syncIntervalSeconds: 300,
+  },
+  status: {
+    lastSyncTime: '2026-12-31T08:05:00Z',
+    templateCount: 2,
+    conditions: [
+      { type: 'Syncing', status: 'False', reason: 'Idle', observedGeneration: 1 },
+      { type: 'Ready', status: 'True', reason: 'Synced', observedGeneration: 1 },
+    ],
+  },
+});
+
+putObj('catalogtemplates', '', {
+  metadata: { name: 'local-demo-1-0-0', uid: 'tpl-demo-1-0-0', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'local',
+    chart: 'demo',
+    version: '1.0.0',
+    digest: '1'.repeat(64),
+    displayName: 'Demo',
+    category: 'Application',
+    description: 'Example chart for the mock Console.',
+    appVersion: '1.0.0',
+    created: '2026-12-01T08:00:00Z',
+    kubeVersion: '>=1.30.0',
+    home: 'https://demo.akuma.local',
+    sources: ['https://github.com/akuma/demo'],
+    maintainers: [{ name: 'Platform Team', email: 'platform@akuma.local', url: 'https://akuma.local' }],
+    detailRef: 'local-demo',
+    valuesSchema: demoSchema,
+  },
+});
+
+putObj('catalogtemplates', '', {
+  metadata: { name: 'local-demo-1-1-0', uid: 'tpl-demo-1-1-0', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'local',
+    chart: 'demo',
+    version: '1.1.0',
+    digest: '2'.repeat(64),
+    displayName: 'Demo',
+    category: 'Application',
+    description: 'Example chart for the mock Console.',
+    appVersion: '1.1.0',
+    created: '2026-12-20T08:00:00Z',
+    kubeVersion: '>=1.31.0',
+    home: 'https://demo.akuma.local',
+    sources: ['https://github.com/akuma/demo'],
+    maintainers: [{ name: 'Platform Team', email: 'platform@akuma.local', url: 'https://akuma.local' }],
+    detailRef: 'local-demo',
+    valuesSchema: demoSchema,
+  },
+});
+
+putObj('catalogtemplates', '', {
+  metadata: { name: 'local-broken-icon-2-0-0', uid: 'tpl-broken-2-0-0', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'local',
+    chart: 'broken-icon-app',
+    version: '2.0.0',
+    digest: '3'.repeat(64),
+    displayName: 'Broken Icon App',
+    category: 'Database',
+    description: 'Chart with an unreachable icon URL and no maintainers.',
+    icon: 'https://127.0.0.1:1/missing-icon.png',
+    appVersion: '16.2',
+    created: '2026-12-10T08:00:00Z',
+    detailRef: 'local-broken-icon-app',
+  },
+});
+
+putObj('catalogtemplates', '', {
+  metadata: { name: 'local-long-readme-1-0-0', uid: 'tpl-long-1-0-0', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'local',
+    chart: 'long-readme',
+    version: '1.0.0',
+    digest: '4'.repeat(64),
+    displayName: 'Long Readme Chart',
+    category: 'Observability',
+    description: 'Chart with a controller-truncated 128 KiB README.',
+    appVersion: '0.9.0',
+    created: '2026-12-12T08:00:00Z',
+    detailRef: 'local-long-readme',
+  },
+});
+
+putObj('catalogtemplates', '', {
+  metadata: { name: 'community-demo-3-0-0', uid: 'tpl-comm-demo-3-0-0', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'community',
+    chart: 'demo',
+    version: '3.0.0',
+    digest: '5'.repeat(64),
+    displayName: 'Demo',
+    category: 'Networking',
+    description: 'Community edition demo chart from a separate source.',
+    appVersion: '3.0.0',
+    created: '2026-12-18T08:00:00Z',
+    detailRef: 'community-demo',
+  },
+});
+
+putObj('catalogtemplates', '', {
+  metadata: { name: 'community-plain-1-0-0', uid: 'tpl-comm-plain-1-0-0', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'community',
+    chart: 'plain',
+    version: '1.0.0',
+    digest: '6'.repeat(64),
+    displayName: 'Plain Chart',
+    category: 'Utilities',
+    description: 'Schema-free chart configured through YAML.',
+    appVersion: '1.0.0',
+    created: '2026-12-05T08:00:00Z',
+    detailRef: 'community-plain',
+  },
+});
+
+putObj('catalogchartdetails', '', {
+  metadata: { name: 'local-demo', uid: 'dtl-local-demo', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'local',
+    chart: 'demo',
+    version: '1.1.0',
+    digest: '2'.repeat(64),
+    readme: [
+      '# Demo Chart',
+      '',
+      'Deploys the **Demo** service with configurable `replicas` and *color*.',
+      '',
+      '## Usage',
+      '',
+      '- Configure `replicas` and `color`',
+      '- Review [Documentation](https://demo.akuma.local/docs) or jump to [Usage](#usage)',
+      '',
+      '| Parameter | Default |',
+      '| --- | --- |',
+      '| `replicas` | `1` |',
+      '| `color` | `blue` |',
+      '',
+      '```yaml',
+      'replicas: 2',
+      'color: blue',
+      '```',
+      '',
+      '<script>window.__xss = 1;</script>',
+      '<img src=x onerror="window.__xss = 2">',
+      '[Unsafe link](javascript:window.__xss=3)',
+    ].join('\n'),
+    defaultValues: 'replicas: 1\ncolor: blue\n',
+  },
+});
+
+putObj('catalogchartdetails', '', {
+  metadata: { name: 'local-broken-icon-app', uid: 'dtl-local-broken', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'local',
+    chart: 'broken-icon-app',
+    version: '2.0.0',
+    digest: '3'.repeat(64),
+    readme: '# Broken Icon App\n\nUses a fallback icon when the declared icon URL fails.',
+    defaultValues: 'storageSize: 10Gi\n',
+  },
+});
+
+putObj('catalogchartdetails', '', {
+  metadata: { name: 'local-long-readme', uid: 'dtl-local-long', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'local',
+    chart: 'long-readme',
+    version: '1.0.0',
+    digest: '4'.repeat(64),
+    readme: '# Long Readme Chart\n\n' + 'Observability documentation block.\n'.repeat(120),
+    readmeTruncated: true,
+    defaultValues: 'retentionDays: 14\n',
+  },
+});
+
+putObj('catalogchartdetails', '', {
+  metadata: { name: 'community-demo', uid: 'dtl-comm-demo', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'community',
+    chart: 'demo',
+    version: '3.0.0',
+    digest: '5'.repeat(64),
+    readme: '# Community Demo\n\nPublished by the community repository.',
+    defaultValues: 'enabled: true\n',
+  },
+});
+
+putObj('catalogchartdetails', '', {
+  metadata: { name: 'community-plain', uid: 'dtl-comm-plain', creationTimestamp: createdAt },
+  spec: {
+    sourceName: 'community',
+    chart: 'plain',
+    version: '1.0.0',
+    digest: '6'.repeat(64),
+    readme: '# Plain Chart\n\nConfigured via raw YAML values.',
+    defaultValues: 'greeting: hello\n',
+  },
+});
+
+putObj('catalogreleases', 'team-a', {
+  metadata: { name: 'demo-release', uid: 'rel-team-a-demo', generation: 1, creationTimestamp: createdAt },
+  spec: { templateRef: { name: 'local-demo-1-0-0' }, values: { color: 'red', replicas: 1 }, paused: false },
+  status: {
+    phase: 'Ready',
+    conditions: [{ type: 'Ready', status: 'True', reason: 'Deployed', observedGeneration: 1 }],
+  },
+});
+
+putObj('catalogreleases', 'team-b', {
+  metadata: { name: 'demo-staging', uid: 'rel-team-b-demo', generation: 1, creationTimestamp: createdAt },
+  spec: { templateRef: { name: 'local-demo-1-1-0' }, values: { color: 'blue', replicas: 2 }, paused: false },
+  status: {
+    phase: 'Ready',
+    conditions: [{ type: 'Ready', status: 'True', reason: 'Deployed', observedGeneration: 1 }],
+  },
+});
+
 // Seed namespace labels and named container ports for NetworkPolicy peers in the path simulation
 for (const name of sampleNames.namespaces) {
   const namespace = objects.get(collection(resourceByName('namespaces'), '') + '/' + name);
@@ -714,7 +970,7 @@ const devWritable = new Set([
 function rules(user: string, namespace?: string) {
   if (user === 'admin') return [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }];
   if (!namespace) {
-    return [{ apiGroups: ['catalog.akuma.io'], resources: ['catalogtemplates'], verbs: readVerbs }];
+    return [{ apiGroups: ['catalog.akuma.io'], resources: ['catalogtemplates', 'catalogchartdetails'], verbs: readVerbs }];
   }
   if (!accessibleProjects(user).includes(namespace)) return [];
   return resources
@@ -1052,13 +1308,119 @@ export const handlers = [
       }
       if (method === 'POST' && !/^[a-z0-9][-a-z0-9.]*$/.test(body.metadata?.name || ''))
         return fail(422, 'Invalid name');
-      const obj =
-        method === 'DELETE'
-          ? existing
-          : method === 'PATCH'
-            ? mergePatch(existing, body)
-            : body;
+      let obj: any;
+      if (method === 'DELETE') {
+        obj = existing;
+      } else if (method === 'PATCH' && Array.isArray(body)) {
+        obj = structuredClone(existing);
+        for (const op of body) {
+          if (op.op === 'test' && op.path === '/metadata/generation' && obj.metadata.generation !== op.value) {
+            return fail(422, 'The object was changed by someone else');
+          }
+          if ((op.op === 'add' || op.op === 'replace') && typeof op.path === 'string' && op.path.startsWith('/spec/')) {
+            obj.spec ??= {};
+            obj.spec[op.path.slice('/spec/'.length)] = op.value;
+          }
+        }
+        obj.metadata.generation = (obj.metadata.generation ?? 1) + 1;
+        if (r.name === 'catalogreleases') {
+          obj.status = {
+            phase: 'Ready',
+            conditions: [{ type: 'Ready', status: 'True', reason: 'Deployed', observedGeneration: obj.metadata.generation }],
+          };
+        }
+      } else if (method === 'PATCH') {
+        obj = mergePatch(existing, body);
+        if (r.name === 'catalogsources') {
+          obj.metadata.generation = (obj.metadata.generation ?? 1) + 1;
+        }
+      } else {
+        obj = body;
+      }
       obj.metadata.resourceVersion = String(++rv);
+      if (method === 'POST' && !obj.metadata.uid) obj.metadata.uid = `${r.name}-${++rv}`;
+      if (method === 'POST' && !obj.metadata.generation) obj.metadata.generation = 1;
+      if (method === 'POST' && r.name === 'catalogreleases') {
+        obj.status = {
+          phase: 'Ready',
+          conditions: [{ type: 'Ready', status: 'True', reason: 'Deployed', observedGeneration: obj.metadata.generation }],
+        };
+      }
+      if (r.name === 'catalogsources' && (method === 'POST' || method === 'PATCH')) {
+        const srcName = obj.metadata.name;
+        const srcGen = obj.metadata.generation ?? 1;
+        obj.status = {
+          lastSyncTime: obj.status?.lastSyncTime,
+          templateCount: obj.status?.templateCount ?? 0,
+          conditions: [{ type: 'Syncing', status: 'True', reason: 'Syncing', observedGeneration: srcGen }],
+        };
+        setTimeout(() => {
+          const cur = objects.get(key);
+          if (!cur || cur.metadata.generation !== srcGen) return;
+          const repoUrl = String(cur.spec?.url || '');
+          const bad = /404|bad-yaml|unreachable/.test(repoUrl);
+          if (bad) {
+            cur.status = {
+              lastSyncTime: cur.status?.lastSyncTime,
+              templateCount: cur.status?.templateCount ?? 0,
+              conditions: [
+                { type: 'Syncing', status: 'False', reason: 'Failed', observedGeneration: srcGen },
+                {
+                  type: 'Ready',
+                  status: 'False',
+                  reason: repoUrl.includes('404') ? 'NotFound' : 'InvalidIndex',
+                  message: repoUrl.includes('404')
+                    ? 'Repository index.yaml returned 404 Not Found'
+                    : 'Failed to parse index.yaml: invalid YAML document',
+                  observedGeneration: srcGen,
+                },
+              ],
+            };
+          } else {
+            const chartName = `${srcName}-app`;
+            const tplName = `${srcName}-app-1-0-0`;
+            const dtlName = `${srcName}-${chartName}`;
+            putObj('catalogtemplates', '', {
+              metadata: { name: tplName, uid: `tpl-${tplName}` },
+              spec: {
+                sourceName: srcName,
+                chart: chartName,
+                version: '1.0.0',
+                digest: '9'.repeat(64),
+                displayName: `${cur.spec.displayName} App`,
+                category: 'Application',
+                description: `Synced from ${cur.spec.displayName}.`,
+                appVersion: '1.0.0',
+                created: new Date().toISOString(),
+                detailRef: dtlName,
+              },
+            });
+            putObj('catalogchartdetails', '', {
+              metadata: { name: dtlName, uid: `dtl-${dtlName}` },
+              spec: {
+                sourceName: srcName,
+                chart: chartName,
+                version: '1.0.0',
+                digest: '9'.repeat(64),
+                readme: `# ${cur.spec.displayName} App\n\nSynchronized automatically.`,
+                defaultValues: 'enabled: true\n',
+              },
+            });
+            const count = [...objects.values()].filter(
+              (o) => o.kind === 'CatalogTemplate' && o.spec?.sourceName === srcName,
+            ).length;
+            cur.status = {
+              lastSyncTime: new Date().toISOString(),
+              templateCount: count,
+              conditions: [
+                { type: 'Syncing', status: 'False', reason: 'Idle', observedGeneration: srcGen },
+                { type: 'Ready', status: 'True', reason: 'Synced', observedGeneration: srcGen },
+              ],
+            };
+          }
+          cur.metadata.resourceVersion = String(++rv);
+        }, 120);
+      }
       if (r.name === 'secrets' && obj.stringData) {
         for (const [key, value] of Object.entries(obj.stringData)) (obj.data ??= {})[key] = btoa(String(value));
         delete obj.stringData;
@@ -1068,6 +1430,16 @@ export const handlers = [
       if (method === 'DELETE') {
         objects.delete(key);
         if (r.name === 'users' && name) credentials.delete(name);
+        if (r.name === 'catalogsources' && name) {
+          for (const [objKey, candidate] of [...objects.entries()]) {
+            if (
+              (candidate.kind === 'CatalogTemplate' || candidate.kind === 'CatalogChartDetail') &&
+              candidate.spec?.sourceName === name
+            ) {
+              objects.delete(objKey);
+            }
+          }
+        }
       } else objects.set(key, obj);
       const event = { type: method === 'DELETE' ? 'DELETED' : method === 'POST' ? 'ADDED' : 'MODIFIED', object: obj };
       watchers.forEach(fn => {

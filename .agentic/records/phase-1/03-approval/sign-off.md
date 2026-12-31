@@ -18,7 +18,7 @@
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** [審查通過](../02-peer-review/sol-review-task-105-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-106` | Traffic 路徑模擬 | opus | [sol v1](../01-planning/sol-plan-task-106.md) | **neon** [審查通過](../02-peer-review/neon-review-task-106.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-107` | Catalog 後端同步與資料 | sol | [opus v1](../01-planning/opus-plan-task-107.md) | **neon** [審查通過](../02-peer-review/neon-review-task-107.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-108` | Catalog 介面與來源管理 | neon | [sol v1](../01-planning/sol-plan-task-108.md) | **opus** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-108` | Catalog 介面與來源管理 | neon | [sol v1](../01-planning/sol-plan-task-108.md) | **opus** [審查通過](../02-peer-review/opus-review-task-108.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-109` | 部署、dev 範例與 build 腳本 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 
 `USER VERIFIED` 由受使用者委任的 Owner 模型實測後登記；使用者本人的裁決另外標明。
@@ -84,3 +84,7 @@
 | 2026-12-31 10:57 | task-108 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0130，done：依輪替提議指派 task-108 角色：Planner=sol、Implementer=neon、Reviewer=opus。 |
 | 2026-12-31 10:59 | task-108 | PLAN | **Planner：sol（gpt-6.2-sol）**，run 0131，done：task-108 計畫 v1 完成，涵蓋 Catalog 卡片與詳情路由、安全 Markdown、來源管理與同步、跨 namespace 刪除影響及 release 驗收。 |
 | 2026-12-31 11:00 | task-108 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0132，approve：task-108 計畫 v1 完整涵蓋需求 29–34、36 與 AC29–32、AC35–36，精確對接 task-107 的 CatalogChartDetail 與 Syncing/Ready 狀態契約、採純 React 安全 Markdown 與嚴格 URL 白名單、嚴格 SSAR 控管來源管理與跨 namespace release 影響查核（含 UID precondition 刪除與失敗阻擋），並保留既有 release 生命週期與 live E2E 入口，13 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
+| 2026-12-31 11:14 | task-108 | IMPLEMENT | **Implementer：neon（gemini-4-neon-high）**，run 0133，done：完成 task-108 Catalog 卡片瀏覽、按需詳情頁與安全 Markdown、以及 RBAC 來源管理實作，lint/typecheck/169 單元測試/build/browser-check 全數通過並已提交測試報告與 review request |
+| 2026-12-31 11:17 | task-108 | CODE_REVIEW | **Reviewer：opus（claude-opus-5-6）**，run 0134，approve：無 Major；AC1、AC29–AC32、AC35、AC36 皆有佐證，五項前端檢查重跑全數通過；5 項 Minor 不阻擋，建議優先處理 Markdown 標題正規表示式的效能問題 |
+| 2026-12-31 11:18 | task-108 | HANDOFF | **Implementer：neon（gemini-4-neon-high）**，run 0135，done：完成 task-108 HANDOFF，交付驗收卡 v1（5 條可觀察驗收項目）與 walkthrough，未更動任何產品檔案 |
+| 2026-12-31 11:22 | task-108 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0136，approve：task-108 驗收卡 v1 全部 5 條實測通過（Artifact Hub 卡片與複合篩選及按需零詳情請求、Chart 詳情重整／安全 Markdown／128 KiB 截斷／隱藏空維護者、管理員來源管理與 URL 驗證／即時同步及 dev/alice 零來源請求隔離、來源刪除跨專案 release 影響揭露與既有 release 保留、全站品質與截圖檢視），已記錄驗收證據並將任務檔設為 CLOSED。 |

@@ -224,8 +224,18 @@ async function appearance(page, origin, width) {
         await page.getByRole('link', { name: /Widget/ }).waitFor();
       }
       if (name === 'Workloads') await page.getByRole('region', { name: 'Deployments table' }).waitFor();
-      if (name === 'Catalog') await page.getByText('Demo', { exact: true }).waitFor();
+      if (name === 'Catalog') await page.getByRole('link', { name: 'Demo', exact: true }).first().waitFor();
       await snap(theme, name);
+      if (name === 'Catalog') {
+        await page.locator('a[href="/catalog/local/demo"]').click();
+        await page.getByRole('heading', { name: 'Demo Chart' }).waitFor();
+        await snap(theme, 'Catalog detail');
+        await page.getByRole('navigation', { name: 'Catalog sections' }).getByRole('link', { name: 'Sources', exact: true }).click();
+        await page.getByRole('region', { name: 'Chart sources table' }).waitFor();
+        await snap(theme, 'Catalog sources');
+        await page.getByRole('navigation', { name: 'Catalog sections' }).getByRole('link', { name: 'Charts', exact: true }).click();
+        await page.getByRole('link', { name: 'Demo', exact: true }).first().waitFor();
+      }
       if (name === 'Traffic') {
         await page.getByRole('button', { name: /Service web/ }).click();
         await page.getByRole('region', { name: 'Selected node summary' }).waitFor();
@@ -1151,6 +1161,175 @@ async function trafficWorkflow(page, origin) {
   console.log('PASS Traffic topology, breakpoints, path simulation, Service CRUD, alice read-only, dev isolation, and Explorer cluster hiding');
 }
 
+async function catalogWorkflow(page, origin) {
+  const detailRequests = [];
+  const sourceRequests = [];
+  const templateBodies = [];
+  page.on('request', req => {
+    const p = new URL(req.url()).pathname;
+    if (p.includes('/catalogchartdetails')) detailRequests.push(p);
+    if (p.includes('/catalogsources')) sourceRequests.push(`${req.method()} ${p}`);
+  });
+  page.on('response', res => {
+    if (res.request().method() === 'GET' && new URL(res.url()).pathname.endsWith('/catalogtemplates')) {
+      templateBodies.push(res.text());
+    }
+  });
+
+  await login(page, 'admin');
+  await selectPage(page, 'Catalog');
+
+  // AC29 & AC31: cards shown, broken icon falls back, combined search/source/category filter works, list has NO readme/defaultValues and ZERO detail fetches
+  const chartsSection = page.getByRole('region', { name: 'Charts' });
+  await chartsSection.getByRole('link', { name: 'Demo', exact: true }).first().waitFor();
+  assert.equal(await chartsSection.getByRole('link', { name: 'Demo', exact: true }).count(), 2);
+  await chartsSection.locator('.catalog-card').filter({ hasText: 'Broken Icon App' }).locator('[data-fallback-icon]').waitFor();
+  assert.equal(detailRequests.length, 0);
+
+  const rawTemplateList = (await Promise.all(templateBodies)).join('\n');
+  assert.ok(!rawTemplateList.includes('"readme"') && !rawTemplateList.includes('"defaultValues"'), 'List must omit readme and defaultValues');
+
+  await page.getByLabel('Search charts', { exact: true }).fill('Demo');
+  await page.getByLabel('Source', { exact: true }).selectOption('local');
+  await page.getByLabel('Category', { exact: true }).selectOption('Application');
+  assert.equal(await chartsSection.locator('.catalog-card').count(), 1);
+  await page.getByLabel('Search charts', { exact: true }).fill('nonexistent-chart-xyz');
+  await chartsSection.getByText(/No charts match/).waitFor();
+  await byName(page, 'button', 'Clear filters').click();
+
+  // AC30 & AC31: detail page reloadable, on-demand fetch, safe Markdown, omitted maintainers, truncated README
+  await chartsSection.locator('.catalog-card').filter({ hasText: 'local' }).getByRole('link', { name: 'Demo', exact: true }).click();
+  await page.getByRole('heading', { name: 'Demo Chart' }).waitFor();
+  assert.ok(page.url().endsWith('/catalog/local/demo'));
+  assert.ok(detailRequests.some(p => p.endsWith('/catalogchartdetails/local-demo')));
+  await page.reload();
+  await page.getByRole('heading', { name: 'Demo Chart' }).waitFor();
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  assert.equal(await page.locator('a[href^="javascript:"]').count(), 0);
+  await page.getByText('Unsafe link', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Maintainers' }).waitFor();
+
+  // AC36: install Demo from detail page using schema form, then upgrade and delete
+  await byName(page, 'button', 'Install').click();
+  const installDialog = page.getByRole('dialog');
+  await installDialog.getByLabel('Release name').fill('browser-demo');
+  await installDialog.getByLabel(/^color/).selectOption('1');
+  await installDialog.getByLabel(/^replicas/).fill('2');
+  await installDialog.getByRole('button', { name: 'Install', exact: true }).click();
+  await installDialog.waitFor({ state: 'detached' });
+
+  await page.getByRole('link', { name: '← Back to Catalog', exact: true }).click();
+  const relRegion = page.getByRole('region', { name: 'Releases' });
+  const demoRelRow = relRegion.getByRole('row').filter({ hasText: 'browser-demo' });
+  await demoRelRow.waitFor();
+  await demoRelRow.getByRole('button', { name: 'Upgrade', exact: true }).click();
+  const upgradeDialog = page.getByRole('dialog');
+  await upgradeDialog.getByLabel('Version').selectOption('local-demo-1-0-0');
+  await upgradeDialog.getByRole('button', { name: 'Upgrade', exact: true }).click();
+  await upgradeDialog.waitFor({ state: 'detached' });
+  await demoRelRow.getByText('Demo 1.0.0', { exact: true }).waitFor();
+  await demoRelRow.getByRole('button', { name: 'Delete', exact: true }).click();
+  const delRelDialog = page.getByRole('dialog', { name: 'Delete browser-demo', exact: true });
+  await delRelDialog.getByLabel('Resource name').fill('browser-demo');
+  await delRelDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await demoRelRow.waitFor({ state: 'detached' });
+
+  // AC36: install, upgrade, and delete schema-free chart via YAML
+  await chartsSection.locator('.catalog-card').filter({ hasText: 'Plain Chart' }).getByRole('button', { name: /Install Plain Chart/ }).click();
+  const yamlInstall = page.getByRole('dialog');
+  await yamlInstall.getByLabel('Release name').fill('browser-plain');
+  await yamlInstall.getByLabel('Values YAML').fill('greeting: hi\n');
+  await yamlInstall.getByRole('button', { name: 'Install', exact: true }).click();
+  await yamlInstall.waitFor({ state: 'detached' });
+  const plainRelRow = relRegion.getByRole('row').filter({ hasText: 'browser-plain' });
+  await plainRelRow.waitFor();
+  await plainRelRow.getByRole('button', { name: 'Upgrade', exact: true }).click();
+  const yamlUpgrade = page.getByRole('dialog');
+  await yamlUpgrade.getByLabel('Values YAML').fill('greeting: updated\n');
+  await yamlUpgrade.getByRole('button', { name: 'Upgrade', exact: true }).click();
+  await yamlUpgrade.waitFor({ state: 'detached' });
+  await plainRelRow.getByRole('button', { name: 'Delete', exact: true }).click();
+  const delPlain = page.getByRole('dialog', { name: 'Delete browser-plain', exact: true });
+  await delPlain.getByLabel('Resource name').fill('browser-plain');
+  await delPlain.getByRole('button', { name: 'Delete', exact: true }).click();
+  await plainRelRow.waitFor({ state: 'detached' });
+
+  // AC30: chart without maintainers hides Maintainers heading; AC31: truncated README shows notice
+  await chartsSection.getByRole('link', { name: 'Broken Icon App', exact: true }).click();
+  await page.getByRole('heading', { name: 'Broken Icon App', level: 2 }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Maintainers' }).count(), 0);
+  await page.getByRole('link', { name: '← Back to Catalog', exact: true }).click();
+  await chartsSection.getByRole('link', { name: 'Long Readme Chart', exact: true }).click();
+  await page.getByText(/README exceeds 128 KiB and has been truncated/).waitFor();
+
+  // AC32 & AC35: admin source management (URL validation, add -> Syncing -> Ready -> new chart, edit failure preserves old chart, delete impact check)
+  await page.getByRole('navigation', { name: 'Catalog sections' }).getByRole('link', { name: 'Sources', exact: true }).click();
+  const sourcesTable = page.getByRole('region', { name: 'Chart sources table' });
+  await sourcesTable.waitFor();
+
+  await byName(page, 'button', 'Add source').click();
+  const addDialog = page.getByRole('dialog', { name: 'Add chart source', exact: true });
+  await addDialog.getByLabel('Name', { exact: true }).fill('extra');
+  await addDialog.getByLabel('Display name', { exact: true }).fill('Extra Repo');
+  await addDialog.getByLabel('Repository URL', { exact: true }).fill('ftp://example.com');
+  const postCountBefore = sourceRequests.filter(r => r.startsWith('POST ')).length;
+  await addDialog.getByRole('button', { name: 'Add source', exact: true }).click();
+  await addDialog.getByText(/must start with http:\/\/ or https:\/\//).waitFor();
+  assert.equal(sourceRequests.filter(r => r.startsWith('POST ')).length, postCountBefore);
+
+  await addDialog.getByLabel('Repository URL', { exact: true }).fill('https://charts.extra.example');
+  await addDialog.getByRole('button', { name: 'Add source', exact: true }).click();
+  await addDialog.waitFor({ state: 'detached' });
+
+  const extraRow = sourcesTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'extra', exact: true }) });
+  await extraRow.waitFor();
+  await extraRow.getByText('Ready', { exact: true }).waitFor();
+
+  // New chart appears without page reload
+  await page.getByRole('navigation', { name: 'Catalog sections' }).getByRole('link', { name: 'Charts', exact: true }).click();
+  await chartsSection.getByRole('link', { name: 'Extra Repo App', exact: true }).waitFor();
+
+  // Edit source to invalid YAML URL -> shows Failed & reason, preserves Extra Repo App
+  await page.getByRole('navigation', { name: 'Catalog sections' }).getByRole('link', { name: 'Sources', exact: true }).click();
+  await extraRow.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Edit extra', exact: true });
+  await editDialog.getByLabel('Repository URL', { exact: true }).fill('https://charts.bad-yaml.example');
+  await editDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await editDialog.waitFor({ state: 'detached' });
+  await extraRow.getByText('Failed', { exact: true }).waitFor();
+  await extraRow.getByText(/invalid YAML/).waitFor();
+
+  // AC35: deleting `local` lists releases across team-a and team-b; Cancel preserves source
+  const localRow = sourcesTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'local', exact: true }) });
+  await localRow.getByRole('button', { name: 'Delete', exact: true }).click();
+  const delLocal = page.getByRole('dialog', { name: 'Delete local', exact: true });
+  await delLocal.getByText('team-a/demo-release', { exact: true }).waitFor();
+  await delLocal.getByText('team-b/demo-staging', { exact: true }).waitFor();
+  await delLocal.getByText(/will not remove Kubernetes resources/).waitFor();
+  await delLocal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await delLocal.waitFor({ state: 'detached' });
+  await localRow.waitFor();
+
+  // Delete extra source cleanly
+  await extraRow.getByRole('button', { name: 'Delete', exact: true }).click();
+  const delExtra = page.getByRole('dialog', { name: 'Delete extra', exact: true });
+  await delExtra.getByLabel('Resource name').fill('extra');
+  await delExtra.getByRole('button', { name: 'Delete', exact: true }).click();
+  await extraRow.waitFor({ state: 'detached' });
+  await signOut(page, 'admin');
+
+  // AC32: dev sees no Sources management and direct /catalog/sources issues zero catalogsources GETs
+  await login(page, 'dev');
+  sourceRequests.length = 0;
+  await selectPage(page, 'Catalog');
+  await chartsSection.getByRole('link', { name: 'Demo', exact: true }).first().waitFor();
+  assert.equal(await page.getByRole('navigation', { name: 'Catalog sections' }).count(), 0);
+  await page.goto(origin + '/catalog/sources');
+  await page.getByText('Access denied', { exact: true }).waitFor();
+  assert.equal(sourceRequests.length, 0);
+  console.log('PASS Catalog cards, detail/Markdown/truncation, on-demand fetches, sources CRUD/impact, and release form/YAML lifecycle');
+}
+
 await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
 let browser;
 try {
@@ -1166,7 +1345,8 @@ try {
     openScenario(browser, origin, 1440, resourceWorkflow),
     openScenario(browser, origin, 1440, workloadWorkflow),
     openScenario(browser, origin, 1440, storageWorkflow),
-    openScenario(browser, origin, 1440, trafficWorkflow)
+    openScenario(browser, origin, 1440, trafficWorkflow),
+    openScenario(browser, origin, 1440, catalogWorkflow)
   ]);
   const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
   if (nativeDialogs.length) errors.push(new Error('Native dialogs: ' + nativeDialogs.join(', ')));
