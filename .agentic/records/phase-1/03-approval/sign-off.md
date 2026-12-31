@@ -15,7 +15,7 @@
 | `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** [審查通過](../02-peer-review/opus-review-task-102.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** [審查通過](../02-peer-review/neon-review-task-103.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** [審查通過](../02-peer-review/neon-review-task-104.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-105` | Traffic 資源、流向圖與 Explorer 整理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-106` | Traffic 路徑模擬 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-107` | Catalog 後端同步與資料 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-108` | Catalog 介面與來源管理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -56,3 +56,6 @@
 | 2026-12-31 09:38 | task-104 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0102，approve：task-104 達成 AC1/17/44/46-51 與 Secret 防洩漏／PVC-PV 互連契約，全套前端、94 項單元測試、5 個 Chromium 瀏覽器情境與截圖驗證通過，無 Major 問題，APPROVED |
 | 2026-12-31 09:39 | task-104 | HANDOFF | **Implementer：opus（claude-opus-5-6）**，run 0103，done：完成 task-104 驗收卡 v1（5 條）與操作說明，未改動產品檔案 |
 | 2026-12-31 09:44 | task-104 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0104，approve：task-104 驗收卡 v1 全部 5 條實測通過（七分頁順序與欄位、Pending PVC 事件與 PVC↔PV 互連及 dev 隔離、ConfigMap 二進位與 Secret 清單無值／逐項揭露／YAML 警告／零洩漏及 alice 隔離、四類資源 12 項 CRUD、前端檢查與截圖檢視），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 09:44 | task-105 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0105，done：依輪替提議指派 task-105 角色：Planner=opus、Implementer=neon、Reviewer=sol。 |
+| 2026-12-31 09:48 | task-105 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0106，done：task-105 plan v1 完成：Traffic 四類資源與流向圖、斷點判定、供 task-106 疊加路徑的圖形介面，以及可搜尋分組的 Explorer；僅改前端 |
+| 2026-12-31 09:48 | task-105 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0107，approve：task-105 計畫 v1 完整涵蓋需求 22–24、28 與 AC22–24、AC28，妥善處理租戶預設 NetworkPolicy 下的空狀態判定、有向祖先／後代高亮、無 opacity 淡化維持對比、Explorer 按群組加名稱排除與偏好版本去重，並預留 TrafficGraph／topology 契約供 task-106 疊加模擬路徑，23 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
