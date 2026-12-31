@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | `task-101` | M3 設計基礎與導覽 | sol | [opus v1](../01-planning/opus-plan-task-101.md) | **neon** [審查通過](../02-peer-review/neon-review-task-101.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** [審查通過](../02-peer-review/opus-review-task-102.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-106` | Traffic 路徑模擬 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -42,3 +42,6 @@
 | 2026-12-31 08:52 | task-102 | CODE_REVIEW | **Reviewer：opus（claude-opus-5-6）**，run 0088，approve：無 Major；AC1、AC10–AC16 皆有測試佐證，lint/typecheck/test/build/check:browser 重跑全數通過；3 項 Minor 不阻擋 |
 | 2026-12-31 08:53 | task-102 | HANDOFF | **Implementer：neon（gemini-4-neon-high）**，run 0089，done：完成 task-102 驗收卡 v1 與 walkthrough 交接文件（未改動產品檔案） |
 | 2026-12-31 08:55 | task-102 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0090，approve：task-102 驗收卡 v1 全部 4 條實測通過（叢集視圖與 1440px/390px 截圖、健康狀態邊界與手算容量及 MetricsProvider 降級／替換、dev/alice 專案視圖與零叢集請求隔離、600 筆事件截斷與捲動錨點及 30 秒輪詢與全站檢查），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 08:56 | task-103 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0091，done：依輪替提議指派 task-103 角色：Planner=opus、Implementer=sol、Reviewer=neon。 |
+| 2026-12-31 08:59 | task-103 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0092，done：task-103 plan v1 完成：依權限的雙視野、Deployments／Pods／Autoscaling 分頁、HPA Scale 提示、事件總覽，以及供 task-104 接入的分頁與清單介面；僅改前端 |
+| 2026-12-31 09:00 | task-103 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0093，approve：task-103 計畫 v1 完整涵蓋需求 17–21、42–43 與 AC18–AC21、AC44–AC46，以嚴格 SSAR 判定雙視野、以 namespace/name 鍵避免同名碰撞並設計可擴充之 WorkloadTab 與 useResourceList 契約供 task-104 銜接，24 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
