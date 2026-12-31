@@ -18,7 +18,7 @@
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** [審查通過](../02-peer-review/sol-review-task-105-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-106` | Traffic 路徑模擬 | opus | [sol v1](../01-planning/sol-plan-task-106.md) | **neon** [審查通過](../02-peer-review/neon-review-task-106.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-107` | Catalog 後端同步與資料 | sol | [opus v1](../01-planning/opus-plan-task-107.md) | **neon** [審查通過](../02-peer-review/neon-review-task-107.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-108` | Catalog 介面與來源管理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-108` | Catalog 介面與來源管理 | neon | [sol v1](../01-planning/sol-plan-task-108.md) | **opus** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-109` | 部署、dev 範例與 build 腳本 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 
 `USER VERIFIED` 由受使用者委任的 Owner 模型實測後登記；使用者本人的裁決另外標明。
@@ -81,3 +81,6 @@
 | 2026-12-31 10:52 | task-107 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0127，approve：task-107 達成 AC2/3/31-Backend/33/34 與 Catalog 後端同步契約，fmt/clippy/77 項 Rust 測試/crdgen/offline E2E 與雙目錄 CRD 驗證全數通過，無 Major 問題，APPROVED |
 | 2026-12-31 10:54 | task-107 | HANDOFF | **Implementer：sol（gpt-6.2-sol）**，run 0128，done：已交付 task-107 驗收卡 v1 與 walkthrough，包含五項可觀察結果、離線測試指令及 CRD 重產比對步驟，供 Owner 執行 ACCEPT。 |
 | 2026-12-31 10:56 | task-107 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0129，approve：task-107 驗收卡 v1 全部 5 條實測通過（workspace 77 測試與離線 E2E 173 項 RBAC 稽核、來源同步與故障隔離、6000 版截留最新 10 版加 release 保護與剪枝前重查、CatalogTemplate 與 CatalogChartDetail 內容分離及 128 KiB UTF-8 截斷、暫存 crdgen 與 Cargo 相依比對零差異），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 10:57 | task-108 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0130，done：依輪替提議指派 task-108 角色：Planner=sol、Implementer=neon、Reviewer=opus。 |
+| 2026-12-31 10:59 | task-108 | PLAN | **Planner：sol（gpt-6.2-sol）**，run 0131，done：task-108 計畫 v1 完成，涵蓋 Catalog 卡片與詳情路由、安全 Markdown、來源管理與同步、跨 namespace 刪除影響及 release 驗收。 |
+| 2026-12-31 11:00 | task-108 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0132，approve：task-108 計畫 v1 完整涵蓋需求 29–34、36 與 AC29–32、AC35–36，精確對接 task-107 的 CatalogChartDetail 與 Syncing/Ready 狀態契約、採純 React 安全 Markdown 與嚴格 URL 白名單、嚴格 SSAR 控管來源管理與跨 namespace release 影響查核（含 UID precondition 刪除與失敗阻擋），並保留既有 release 生命週期與 live E2E 入口，13 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
