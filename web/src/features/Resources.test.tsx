@@ -122,3 +122,18 @@ it('does not write a deletion until the exact resource name is entered', async (
   await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
+
+it('opens YAML read-only when the resource cannot be updated', async () => {
+  setup(false);
+  const fetch = vi.mocked(globalThis.fetch);
+  const original = fetch.getMockImplementation()!;
+  fetch.mockImplementation((input, init) => {
+    if (String(input).endsWith('/selfsubjectaccessreviews') && JSON.parse(String(init?.body)).spec.resourceAttributes.verb === 'update') {
+      return Promise.resolve(Response.json({ status: { allowed: false } }));
+    }
+    return original(input, init);
+  });
+  fireEvent.click(await screen.findByText('YAML'));
+  await screen.findByLabelText('Resource YAML');
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});

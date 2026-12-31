@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | `task-101` | M3 設計基礎與導覽 | sol | [opus v1](../01-planning/opus-plan-task-101.md) | **neon** [審查通過](../02-peer-review/neon-review-task-101.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** [審查通過](../02-peer-review/opus-review-task-102.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** [審查通過](../02-peer-review/neon-review-task-103.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-106` | Traffic 路徑模擬 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -45,3 +45,7 @@
 | 2026-12-31 08:56 | task-103 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0091，done：依輪替提議指派 task-103 角色：Planner=opus、Implementer=sol、Reviewer=neon。 |
 | 2026-12-31 08:59 | task-103 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0092，done：task-103 plan v1 完成：依權限的雙視野、Deployments／Pods／Autoscaling 分頁、HPA Scale 提示、事件總覽，以及供 task-104 接入的分頁與清單介面；僅改前端 |
 | 2026-12-31 09:00 | task-103 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0093，approve：task-103 計畫 v1 完整涵蓋需求 17–21、42–43 與 AC18–AC21、AC44–AC46，以嚴格 SSAR 判定雙視野、以 namespace/name 鍵避免同名碰撞並設計可擴充之 WorkloadTab 與 useResourceList 契約供 task-104 銜接，24 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
+| 2026-12-31 09:15 | task-103 | IMPLEMENT | **Implementer：sol（gpt-6.2-sol）**，run 0094，done：已交付 Workloads 權限視野、Deployments／Pods／Autoscaling、事件輪詢及 namespace 隔離操作，五項前端檢查、75 個測試與 Chromium 模擬驗證全部通過，測試報告及審查請求已完成。 |
+| 2026-12-31 09:18 | task-103 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0095，approve：task-103 達成 AC1/13/18-21/44-46 與 Workloads 視野／擴充契約，全套前端、75 項單元測試、Chromium 瀏覽器與截圖驗證通過，無 Major 問題，APPROVED |
+| 2026-12-31 09:19 | task-103 | HANDOFF | **Implementer：sol（gpt-6.2-sol）**，run 0096，done：已交付 task-103 驗收卡 v1 與 walkthrough，涵蓋五項可觀察的 Workloads 驗收步驟、模擬操作與驗證指令，供 Owner 執行 ACCEPT。 |
+| 2026-12-31 09:22 | task-103 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0097，approve：task-103 驗收卡 v1 全部 5 條實測通過（雙視野切換與非 admins 管理者、web 與 web-hpa 一致性及所有權、Pod 真實原因與 metrics 404/503 降級、HPA Scale 警示與跨 ns 寫入隔離及建立必選 ns、600 筆事件輪詢與全站檢查及截圖），已記錄驗收證據並將任務檔設為 CLOSED。 |

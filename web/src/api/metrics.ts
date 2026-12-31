@@ -126,3 +126,15 @@ export function useMetricsProvider(override?: MetricsProvider): MetricsProvider 
   const fromContext = useContext(MetricsProviderContext);
   return override ?? fromContext;
 }
+
+const providerKeys = new WeakMap<MetricsProvider, number>();
+let nextProviderSeq = 1;
+
+export function providerQueryKey(provider: MetricsProvider): string {
+  let seq = providerKeys.get(provider);
+  if (!seq) {
+    seq = nextProviderSeq++;
+    providerKeys.set(provider, seq);
+  }
+  return `${provider.id}:${seq}`;
+}

@@ -305,19 +305,18 @@ export function EventsPanel({
 
   useLayoutEffect(() => {
     const container = scrollRef.current;
-    if (!container) return;
-
     const contextChanged =
       prevContextRef.current.scope !== effectiveScopeKey ||
       prevContextRef.current.warningsOnly !== warningsOnly;
     prevContextRef.current = { scope: effectiveScopeKey, warningsOnly };
 
     if (contextChanged) {
-      container.scrollTop = 0;
+      if (container) container.scrollTop = 0;
       anchorRef.current = { pinnedToTop: true, ids: [], offsetTop: 0, scrollTop: 0 };
       return;
     }
 
+    if (!container) return;
     const anchor = anchorRef.current;
     if (anchor.pinnedToTop || anchor.ids.length === 0) return;
 

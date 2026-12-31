@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
-import { useMetricsProvider, type MetricsProvider } from '../../api/metrics';
+import { providerQueryKey, useMetricsProvider, type MetricsProvider } from '../../api/metrics';
 import { formatCpu, formatMemory, formatPercent } from '../../api/quantity';
 import { EventsPanel } from '../../components/EventsPanel';
 import { TableScroll } from '../../components/TableScroll';
@@ -28,18 +28,6 @@ import {
 import './overview.css';
 
 const POLL_INTERVAL_MS = 30_000;
-
-const providerKeys = new WeakMap<MetricsProvider, number>();
-let nextProviderSeq = 1;
-
-function providerQueryKey(provider: MetricsProvider): string {
-  let seq = providerKeys.get(provider);
-  if (!seq) {
-    seq = nextProviderSeq++;
-    providerKeys.set(provider, seq);
-  }
-  return `${provider.id}:${seq}`;
-}
 
 function formatUpdatedTime(ts: number): string {
   const date = new Date(ts);

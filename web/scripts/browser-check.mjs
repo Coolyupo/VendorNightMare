@@ -215,14 +215,36 @@ async function appearance(page, origin, width) {
         await page.getByText('coredns', { exact: true }).waitFor();
         await page.getByRole('region', { name: 'Cluster events list' }).waitFor();
       }
-      if (name === 'Workloads' || name === 'Explorer') await page.getByRole('table').waitFor();
+      if (name === 'Explorer') await page.getByRole('table').waitFor();
+      if (name === 'Workloads') await page.getByRole('region', { name: 'Deployments table' }).waitFor();
       if (name === 'Catalog') await page.getByText('Demo', { exact: true }).waitFor();
       await snap(theme, name);
-      if (width === 390 && name === 'Workloads') {
+      if (name === 'Workloads') {
+        const tab = label => page.getByRole('navigation', { name: 'Workload types' }).getByRole('link', { name: label, exact: true });
+        const deployment = page.getByRole('region', { name: 'Deployments table' });
+        await deployment.getByRole('button', { name: 'web', exact: true }).click();
+        await page.getByRole('dialog').getByText('web-current', { exact: true }).waitFor();
+        await snap(theme, 'Deployment details');
+        await page.keyboard.press('Escape');
+        await tab('Pods').click();
         const table = page.getByRole('region', { name: 'Pod table' });
-        await table.focus();
-        await page.keyboard.press('ArrowRight');
-        await page.waitForFunction(node => node.scrollLeft > 0, await table.elementHandle());
+        await table.getByText('CrashLoopBackOff', { exact: true }).waitFor();
+        await snap(theme, 'Pods tab');
+        if (width === 390) {
+          await table.focus();
+          await page.keyboard.press('ArrowRight');
+          await page.waitForFunction(node => node.scrollLeft > 0, await table.elementHandle());
+        }
+        await table.getByRole('button', { name: 'web-0', exact: true }).click();
+        await page.getByRole('dialog').getByText('Event for web-0', { exact: true }).waitFor();
+        await snap(theme, 'Pod details');
+        await page.keyboard.press('Escape');
+        await tab('Autoscaling').click();
+        await page.getByRole('region', { name: 'Autoscaling table' }).getByText('web-hpa', { exact: true }).waitFor();
+        await snap(theme, 'Autoscaling tab');
+        for (const scope of ['Autoscaling', 'Workload events']) {
+          assert.doesNotMatch(await page.getByRole('region', { name: scope, exact: true }).innerText(), /\bv1\b|apps\/|autoscaling\//);
+        }
       }
     }
     await account(page, 'admin').click();
@@ -360,13 +382,24 @@ async function appearance(page, origin, width) {
     await page.keyboard.press('Escape');
     await page.goto(origin + '/admin/users');
     await page.getByText('Access denied', { exact: true }).waitFor();
+    const paths = [];
+    page.on('request', request => {
+      if (request.method() === 'GET') paths.push(new URL(request.url()).pathname);
+    });
     await selectPage(page, 'Workloads');
+    await byName(page, 'link', 'Pods').click();
     await page.getByRole('row').filter({ hasText: 'frontend-0' }).getByRole('button', { name: 'Terminal', exact: true }).click();
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type('echo dev-session');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => [...document.querySelectorAll('.xterm-accessibility-tree [role=listitem]')].some(row => row.textContent.trim() === 'dev-session'));
     await byName(page, 'button', 'Close').click();
+    assert.equal(await page.getByLabel('Scope', { exact: true }).count(), 0);
+    const scoped = path => path.includes('/namespaces/dev/');
+    assert.ok(paths.some(path => path.endsWith('/namespaces/dev/pods')));
+    assert.ok(paths.filter(path => path.includes('/k8s/') && !/\/(me|projects)$/.test(path)).every(scoped), paths.join('\n'));
+    const watches = await page.evaluate(() => window.__akumaMock.watchPaths);
+    assert.ok(watches.some(path => path.endsWith('/namespaces/dev/pods')) && watches.every(scoped), watches.join('\n'));
     console.log('PASS theme persistence and System changes, admin and dev navigation, keyboard focus, dev exec, and M3 color source scan');
   }
   console.log(`PASS ${width}px layout and contrast in Dark and Light`);
@@ -451,23 +484,40 @@ async function resourceWorkflow(page, origin) {
   });
   console.log('PASS discovered Widget CRUD');
   await link('Workloads').click();
-  await page.getByLabel('Resource', {
-    exact: true
-  }).selectOption('apps/v1/deployments');
-  await button('Scale').click();
+  const deployments = page.getByRole('region', { name: 'Deployments table' });
+  const teamAFrontend = deployments.getByRole('row').filter({ hasText: 'frontend' }).filter({ hasText: 'team-a' });
+  const teamBFrontend = deployments.getByRole('row').filter({ hasText: 'frontend' }).filter({ hasText: 'team-b' });
+  await teamAFrontend.getByRole('button', { name: 'Scale', exact: true }).click();
   const scale = page.getByRole('dialog', { name: 'Scale frontend' });
   await scale.getByLabel('Replica count').fill('3');
+  const scaled = waitForWrite('PATCH', '/apis/apps/v1/namespaces/team-a/deployments/frontend/scale');
   await scale.getByRole('button', { name: 'Scale' }).click();
-  await page.getByRole('cell', {
-    name: /Progressing 3|Available 3/
-  }).waitFor();
-  await page.getByLabel('Resource', {
-    exact: true
-  }).selectOption('/v1/pods');
-  await button('Logs').click();
+  assert.ok((await scaled).ok());
+  await teamAFrontend.getByRole('cell', { name: '2/3', exact: true }).waitFor();
+  await teamBFrontend.getByRole('cell', { name: '2/2', exact: true }).waitFor();
+  const restarted = waitForWrite('PATCH', '/apis/apps/v1/namespaces/team-a/deployments/frontend');
+  await teamAFrontend.getByRole('button', { name: 'Restart rollout' }).click();
+  const restartedBody = await (await restarted).json();
+  assert.ok(restartedBody.spec.template.metadata.annotations['kubectl.kubernetes.io/restartedAt']);
+  assert.equal(restartedBody.spec.template.spec.containers[0].name, 'app');
+  await teamAFrontend.getByRole('button', { name: 'YAML', exact: true }).click();
+  const editDeployment = page.getByRole('dialog', { name: 'frontend', exact: true });
+  await setYaml(JSON.stringify({ ...restartedBody, metadata: { ...restartedBody.metadata, namespace: 'team-b' } }));
+  await editDeployment.getByRole('button', { name: 'Save', exact: true }).click();
+  await editDeployment.getByRole('alert').getByText('The namespace must match the selected namespace.').waitFor();
+  const deploymentUpdate = waitForWrite('PUT', '/apis/apps/v1/namespaces/team-a/deployments/frontend');
+  await setYaml(JSON.stringify({ ...restartedBody, metadata: { ...restartedBody.metadata, labels: { checked: 'true' } } }));
+  await editDeployment.getByRole('button', { name: 'Save', exact: true }).click();
+  assert.equal((await (await deploymentUpdate).json()).metadata.labels.checked, 'true');
+  await editDeployment.waitFor({ state: 'detached' });
+
+  await link('Pods').click();
+  const podRow = page.getByRole('region', { name: 'Pod table' }).getByRole('row')
+    .filter({ hasText: 'frontend-0' }).filter({ hasText: 'team-a' });
+  await podRow.getByRole('button', { name: 'Logs', exact: true }).click();
   await page.getByText(/Request completed/).first().waitFor();
   await button('Close').click();
-  await button('Terminal').click();
+  await podRow.getByRole('button', { name: 'Terminal', exact: true }).click();
   await page.locator('.xterm-helper-textarea').focus();
   const terminalRows = page.locator('.xterm-accessibility-tree [role=listitem]');
   await terminalRows.getByText('Mock terminal', { exact: true }).waitFor({ state: 'attached' });
@@ -494,10 +544,115 @@ async function resourceWorkflow(page, origin) {
   assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Settings', 'Sign out']);
   assert.deepEqual(await projectStatuses(page, ['team-a', 'team-b', 'dev']), [200, 403, 403]);
   await page.goto(origin + '/admin/users');
-  await page.getByText('Access denied', {
-    exact: true
-  }).waitFor();
+  await page.getByText('Access denied', { exact: true }).waitFor();
+  await link('Workloads').click();
+  const aliceTable = page.getByRole('region', { name: 'Deployments table' });
+  await aliceTable.getByRole('button', { name: 'YAML', exact: true }).first().waitFor();
+  for (const name of ['Scale', 'Restart rollout', 'Delete', 'Create Deployment']) assert.equal(await button(name).count(), 0);
   console.log('PASS alice isolation');
+}
+
+async function workloadWorkflow(page) {
+  await login(page, 'admin');
+  await selectPage(page, 'Workloads');
+  const scope = page.getByLabel('Scope', { exact: true });
+  const filter = page.getByLabel('Namespace', { exact: true });
+  const table = label => page.getByRole('region', { name: label + ' table' });
+  const tab = label => page.getByRole('navigation', { name: 'Workload types' }).getByRole('link', { name: label, exact: true });
+  const web = table('Deployments').getByRole('row').filter({ hasText: 'web-hpa' });
+  await web.getByText('CPU 60% / 80%', { exact: true }).waitFor();
+  await web.getByText('3 replicas · 2–5', { exact: true }).waitFor();
+  assert.equal(await scope.inputValue(), 'cluster');
+  await table('Deployments').getByRole('columnheader', { name: 'Namespace' }).waitFor();
+  for (const label of ['Deployments']) assert.doesNotMatch(await table(label).innerText(), /\bv1\b|apps\/|autoscaling\//);
+  await web.getByRole('button', { name: 'web', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Deployment · web' });
+  await details.getByText('web-old', { exact: true }).waitFor();
+  assert.deepEqual(await details.getByRole('region', { name: 'Owned pods table' }).locator('tbody tr td:first-child').allTextContents(), ['web-0', 'web-1', 'web-2']);
+  assert.equal(await details.getByText('frontend-0', { exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
+  const patch = [];
+  page.on('request', request => { if (request.method() === 'PATCH') patch.push(request.url()); });
+  await web.getByRole('button', { name: 'Scale', exact: true }).click();
+  await page.getByRole('dialog').getByText(/may overwrite/).waitFor();
+  await byName(page, 'button', 'Cancel').click();
+  assert.deepEqual(patch, []);
+  await web.getByRole('button', { name: 'Scale', exact: true }).click();
+  await byName(page, 'button', 'Continue').click();
+  await page.getByLabel('Replica count').fill('4');
+  const patchWeb = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/namespaces/team-a/deployments/web/scale'));
+  await page.getByRole('dialog').getByRole('button', { name: 'Scale', exact: true }).click();
+  assert.ok((await patchWeb).ok());
+  await byName(page, 'button', 'Create Deployment').click();
+  const create = page.getByRole('dialog', { name: 'Choose namespace for Deployment' });
+  assert.ok(await create.getByRole('button', { name: 'Continue' }).isDisabled());
+  await page.keyboard.press('Escape');
+
+  await filter.selectOption('team-a');
+  await tab('Autoscaling').click();
+  assert.equal(await filter.inputValue(), 'team-a');
+  await table('Autoscaling').getByText('CPU 60% / 80%', { exact: true }).waitFor();
+  assert.equal(await table('Autoscaling').locator('tbody tr').count(), 1);
+  await tab('Pods').click();
+  assert.equal(await filter.inputValue(), 'team-a');
+  for (const reason of ['CrashLoopBackOff', 'ImagePullBackOff', 'Terminating']) {
+    await table('Pod').getByRole('cell', { name: reason, exact: true }).waitFor();
+  }
+  assert.doesNotMatch(await table('Pod').innerText(), /\bv1\b|apps\/|autoscaling\//);
+  await table('Pod').getByRole('button', { name: 'web-0', exact: true }).click();
+  const pod = page.getByRole('dialog', { name: 'Pod · web-0' });
+  await pod.getByText('Event for web-0', { exact: true }).waitFor();
+  assert.equal(await pod.getByText('Event for web-1', { exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
+  await scope.selectOption('project');
+  assert.equal(await filter.count(), 0);
+  await table('Pod').getByRole('button', { name: 'frontend-0', exact: true }).waitFor();
+  assert.equal(await table('Pod').getByRole('columnheader', { name: 'Namespace' }).count(), 0);
+
+  await page.evaluate(() => {
+    const fields = ['eventTime', 'lastTimestamp', 'firstTimestamp', 'creationTimestamp', 'series'];
+    window.__akumaMock.addEvents(Array.from({ length: 600 }, (_, i) => ({
+      uid: 'workload-event-' + i, name: 'workload-event-' + i, namespace: 'team-a',
+      reason: 'Batch', message: 'Workload batch ' + i, timeField: fields[i % fields.length],
+      timestamp: new Date(Date.UTC(2026, 11, 31, 7) + i * 1000).toISOString(),
+      type: i % 4 ? 'Normal' : 'Warning'
+    })), true);
+  });
+  await scope.selectOption('cluster');
+  await filter.selectOption('');
+  const region = page.getByRole('region', { name: 'Workload events list' });
+  const rows = region.locator('tbody tr');
+  await page.getByText('Showing latest 500 of 600 events', { exact: true }).waitFor({ timeout: 30_000 });
+  assert.equal(await rows.count(), 500);
+  const ids = await rows.evaluateAll(entries => entries.map(row => row.dataset.eventId));
+  assert.deepEqual(ids, Array.from({ length: 500 }, (_, i) => 'workload-event-' + (599 - i)));
+  const warnings = byName(page, 'button', 'Warnings only');
+  await warnings.click();
+  assert.equal(await rows.count(), 125);
+  assert.ok((await rows.locator('.events-badge').allTextContents()).every(text => text.trim() === 'Warning'));
+  await warnings.click();
+  await region.scrollIntoViewIfNeeded();
+  const box = await region.boundingBox();
+  assert.ok(box);
+  const beforePage = await page.evaluate(() => window.scrollY);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 500);
+  await page.waitForFunction(node => node.scrollTop > 0, await region.elementHandle());
+  assert.equal(await page.evaluate(() => window.scrollY), beforePage);
+  const anchor = await region.evaluate(node => {
+    const top = node.getBoundingClientRect().top;
+    const edge = top + node.querySelector('thead').getBoundingClientRect().height;
+    const row = [...node.querySelectorAll('tbody tr')].find(row => row.getBoundingClientRect().bottom > edge);
+    return { id: row.dataset.eventId, top: row.getBoundingClientRect().top - top };
+  });
+  await page.evaluate(() => window.__akumaMock.addEvent({
+    uid: 'workload-newest', name: 'workload-newest', namespace: 'team-a',
+    message: 'Newest workload event', timestamp: '2026-12-31T08:59:59Z'
+  }));
+  await rows.first().getByText('Newest workload event', { exact: true }).waitFor({ timeout: 30_000 });
+  const after = await region.evaluate((node, id) => node.querySelector('[data-event-id="' + id + '"]').getBoundingClientRect().top - node.getBoundingClientRect().top, anchor.id);
+  assert.ok(Math.abs(after - anchor.top) <= 2, `Event scroll drifted by ${after - anchor.top}px`);
+  console.log('PASS Workloads scope, HPA, ownership, pod reasons, write isolation, and 600-event polling');
 }
 
 await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
@@ -512,7 +667,8 @@ try {
   const results = await Promise.allSettled([
     openScenario(browser, origin, 1440, (page, origin) => appearance(page, origin, 1440)),
     openScenario(browser, origin, 390, (page, origin) => appearance(page, origin, 390)),
-    openScenario(browser, origin, 1440, resourceWorkflow)
+    openScenario(browser, origin, 1440, resourceWorkflow),
+    openScenario(browser, origin, 1440, workloadWorkflow)
   ]);
   const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
   if (nativeDialogs.length) errors.push(new Error('Native dialogs: ' + nativeDialogs.join(', ')));

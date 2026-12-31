@@ -39,3 +39,37 @@ export function Can({
 }) {
   return useAllowed(access) ? children : null;
 }
+
+export function reviewAccess(access: Access, signal?: AbortSignal) {
+  return api('/apis/authorization.k8s.io/v1/selfsubjectaccessreviews', 'POST', {
+    apiVersion: 'authorization.k8s.io/v1', kind: 'SelfSubjectAccessReview',
+    spec: { resourceAttributes: access }
+  }, {}, signal);
+}
+
+/** Cluster grants are shared across rows. Named and project grants are checked via namespace rules. */
+export function useWorkloadAccess(access: Access, cluster: boolean, enabled = true) {
+  const { namespace, name, ...general } = access;
+  const wide = useQuery({
+    queryKey: ['workload-access', general],
+    enabled: enabled && (cluster || !namespace),
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => (await reviewAccess(general, signal)).status?.allowed === true
+  });
+  const project = useQuery({
+    queryKey: ['rules', namespace],
+    enabled: enabled && !!namespace && (!cluster || wide.isError || wide.data === false),
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => (await api('/apis/authorization.k8s.io/v1/selfsubjectrulesreviews', 'POST', {
+      apiVersion: 'authorization.k8s.io/v1', kind: 'SelfSubjectRulesReview', spec: { namespace }
+    }, {}, signal)).status
+  });
+  const matched = project.data?.resourceRules?.some((rule: unknown) => matches(rule, { ...access, name }));
+  const fallback = useQuery({
+    queryKey: ['workload-named-access', access],
+    enabled: enabled && !!namespace && wide.data !== true && !matched && (project.isError || project.data?.incomplete === true),
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => (await reviewAccess(access, signal)).status?.allowed === true
+  });
+  return enabled && (wide.data === true && !wide.isError || !!matched && !project.isError || fallback.data === true && !fallback.isError);
+}

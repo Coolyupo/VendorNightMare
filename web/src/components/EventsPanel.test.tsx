@@ -248,4 +248,19 @@ describe('EventsPanel rendering and interactions', () => {
       HTMLTableRowElement.prototype.getBoundingClientRect = origGetBCR;
     }
   });
+  it('clears the old scroll anchor when a changed scope initially has no rows', () => {
+    const initial = [makeEvent(20), makeEvent(10)];
+    const { rerender } = render(<EventsPanel events={initial} scopeKey="before" />);
+    const region = screen.getByRole('region', { name: 'Events list' });
+    const row = region.querySelector<HTMLTableRowElement>('tbody tr:last-child')!;
+    Object.defineProperty(row, 'offsetTop', { value: 40 });
+    Object.defineProperty(row, 'offsetHeight', { value: 40 });
+    region.scrollTop = 45;
+    fireEvent.scroll(region);
+    rerender(<EventsPanel events={[]} scopeKey="after" />);
+    expect(screen.queryByRole('region', { name: 'Events list' })).toBeNull();
+    rerender(<EventsPanel events={initial} scopeKey="after" />);
+    expect(screen.getByRole('region', { name: 'Events list' }).scrollTop).toBe(0);
+  });
+
 });

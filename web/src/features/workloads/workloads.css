@@ -1,0 +1,63 @@
+.workloads > .field,
+.workloads > div > .field {
+  margin-block: 12px;
+}
+.workload-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.workload-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: var(--md-sys-type-label);
+  border-radius: var(--md-sys-shape-full);
+  color: var(--md-sys-color-on-surface);
+}
+.workload-tabs a:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+.workload-tabs a[aria-current="page"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.workload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 13.5rem;
+}
+.workload-actions button {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.workload-table th,
+.workload-table td {
+  min-width: 0;
+  padding: 8px;
+  overflow-wrap: normal;
+}
+.workload-table tbody th {
+  background: transparent;
+  vertical-align: top;
+}
+.workload-table tbody th button {
+  padding-inline: 4px;
+  text-align: start;
+}
+.workload-table :is(th, td):first-child {
+  min-width: 7rem;
+  overflow-wrap: anywhere;
+}
+.workload-table .workload-status {
+  white-space: nowrap;
+}
+.workload-table :is(.workload-metrics, .workload-conditions) {
+  min-width: 8rem;
+  overflow-wrap: anywhere;
+}

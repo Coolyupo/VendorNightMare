@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { session, identify, api, projects, preference, me, password } from '../api/client';
 import { discover } from '../api/discovery';
+import { Workloads } from '../features/workloads/Workloads';
 import { Resources } from '../features/Resources';
 import { Catalog } from '../features/catalog/Catalog';
 import { Overview } from '../features/overview/Overview';
@@ -57,7 +58,7 @@ function Login({ loading }: { loading: boolean }) {
 function Workspace({ username }: { username: string }) {
   const pathname = useRouterState({ select: s => s.location.pathname });
   const page = pathname === '/' ? 'Overview'
-    : [...pages, ...adminPages, 'Settings'].find(p => route(p) === pathname) ?? 'Unknown page';
+    : /^\/workloads(?:\/|$)/.test(pathname) ? 'Workloads' : [...pages, ...adminPages, 'Settings'].find(p => route(p) === pathname) ?? 'Unknown page';
   const [ns, choose] = useState('');
   const [selected, select] = useState('');
   const [err, error] = useState('');
@@ -71,7 +72,10 @@ function Workspace({ username }: { username: string }) {
   const profile = useQuery({ queryKey: ['me'], queryFn: () => api(me) });
   const theme: ThemePreference = profile.isError ? 'dark' : profile.data?.preference?.theme ?? 'dark';
   useApplyTheme(theme);
-  const discovery = useQuery({ queryKey: ['discovery'], queryFn: discover });
+  const admin = useAllowed({ verb: 'list', group: 'iam.akuma.io', resource: 'users' });
+  const adminPage = pathname.startsWith('/admin/');
+  const needsDiscovery = page === 'Explorer' || adminPage && admin;
+  const discovery = useQuery({ queryKey: ['discovery'], queryFn: discover, enabled: needsDiscovery });
   const names: string[] = list.data?.items.map((p: any) => p.metadata.name) || [];
   const preferredNamespace = profile.data?.preference?.defaultNamespace;
   const namespace = names.includes(ns) ? ns : names.includes(preferredNamespace) ? preferredNamespace : names[0];
@@ -81,17 +85,14 @@ function Workspace({ username }: { username: string }) {
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refreshProjects]);
-  const admin = useAllowed({ verb: 'list', group: 'iam.akuma.io', resource: 'users' });
-  const adminPage = pathname.startsWith('/admin/');
   const options = (discovery.data?.resources || []).filter(r => {
     if (page === 'Explorer') return true;
-    if (page === 'Workloads') return ['apps/deployments', '/pods'].includes(r.group + '/' + r.name);
     return adminPages.includes(page) && r.name === page.toLowerCase()
       && r.group === (page === 'Tenants' ? 'tenancy.akuma.io' : 'iam.akuma.io');
   });
   const id = (r: typeof options[number]) => [r.group, r.version, r.name].join('/');
   const resource = options.find(r => id(r) === selected) || options[0];
-  const workspaceError = err || list.error || discovery.error || profile.error;
+  const workspaceError = err || list.error || (needsDiscovery && discovery.error) || profile.error;
 
   async function act(fn: () => Promise<unknown>) {
     try {
@@ -105,6 +106,7 @@ function Workspace({ username }: { username: string }) {
 
   function content() {
     if (adminPage && !admin) return <section>Access denied</section>;
+    if (page === 'Workloads') return <Workloads namespace={namespace} projects={names} pathname={pathname} />;
     if (page === 'Overview') return <Overview namespace={namespace} username={username} />;
     if (page === 'Traffic') return <section><p>Traffic visualization is not available yet.</p></section>;
     if (page === 'Catalog') return <Catalog key={namespace} ns={namespace || ''} />;
@@ -145,7 +147,7 @@ function Workspace({ username }: { username: string }) {
         </select>
       </div>}
       {resource && (!resource.namespaced || namespace)
-        ? <Resources key={[page, id(resource), namespace].join(':')} r={resource} ns={namespace || ''} work={page === 'Workloads'} />
+        ? <Resources key={[page, id(resource), namespace].join(':')} r={resource} ns={namespace || ''} />
         : <section>{discovery.isLoading ? 'Discovering resources…' : 'No resources available'}</section>}
     </>;
   }
@@ -170,7 +172,7 @@ function Workspace({ username }: { username: string }) {
         </div>
       </header>
       {workspaceError && <p role="alert">{String(workspaceError)}</p>}
-      {!!discovery.data?.errors.length && <p>Discovery unavailable for {discovery.data.errors.join(', ')}</p>}
+      {needsDiscovery && !!discovery.data?.errors.length && <p>Discovery unavailable for {discovery.data.errors.join(', ')}</p>}
       {content()}
     </main>
   </div>;

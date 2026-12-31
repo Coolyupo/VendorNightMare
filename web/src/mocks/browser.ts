@@ -8,6 +8,8 @@ import { collection, prefix } from '../api/discovery';
 const resources: Resource[] = [
   ['', 'pods', 'Pod', true],
   ['', 'nodes', 'Node', false],
+  ['', 'namespaces', 'Namespace', false],
+  ['autoscaling', 'horizontalpodautoscalers', 'HorizontalPodAutoscaler', true],
   ['', 'events', 'Event', true],
   ['', 'resourcequotas', 'ResourceQuota', true],
   ['apps', 'deployments', 'Deployment', true],
@@ -22,7 +24,7 @@ const resources: Resource[] = [
   ['catalog.akuma.io', 'catalogreleases', 'CatalogRelease', true],
 ].map(([g, n, k, ns]) => ({
   group: String(g),
-  version: String(g).endsWith('akuma.io') ? 'v1alpha1' : 'v1',
+  version: g === 'autoscaling' ? 'v2' : String(g).endsWith('akuma.io') ? 'v1alpha1' : 'v1',
   name: String(n),
   kind: String(k),
   namespaced: Boolean(ns),
@@ -37,6 +39,7 @@ const credentials = new Map([
   ['dev', 'dev'],
 ]);
 let rv = 1;
+const watchPaths: string[] = [];
 const watchers = new Set<(path: string, event: any) => void>();
 
 const json = (v: any, status = 200) => HttpResponse.json(v, { status });
@@ -65,6 +68,7 @@ function putObj(resourceName: string, ns: string, obj: any) {
 
 const sampleNames: Record<string, string[]> = {
   users: [...credentials.keys()],
+  namespaces: [...teams, 'platform-system', 'kube-system'],
   deployments: ['frontend'],
   pods: ['frontend-0'],
   tenants: ['team-a'],
@@ -279,6 +283,69 @@ putObj('resourcequotas', 'dev', {
   },
 });
 
+const createdAt = new Date(Date.now() - 3_600_000).toISOString();
+const owner = (uid: string, name: string, kind: string) => ({ uid, name, kind, controller: true });
+for (const ns of teams) {
+  const deployment = objects.get(collection(resourceByName('deployments'), ns) + '/frontend');
+  deployment.metadata.creationTimestamp = createdAt;
+  deployment.spec.template = { metadata: { labels: { app: 'frontend' } }, spec: { containers: [{ name: 'app', image: 'example/frontend' }] } };
+  const uid = 'frontend-rs-' + ns;
+  putObj('replicasets', ns, {
+    metadata: { name: 'frontend-rs', uid, creationTimestamp: createdAt,
+      ownerReferences: [owner(deployment.metadata.uid, 'frontend', 'Deployment')],
+      annotations: { 'deployment.kubernetes.io/revision': '1' } },
+    spec: { replicas: 2 }, status: { readyReplicas: 2 }
+  });
+  const pod = objects.get(collection(resourceByName('pods'), ns) + '/frontend-0');
+  pod.metadata.creationTimestamp = createdAt;
+  pod.metadata.ownerReferences = [owner(uid, 'frontend-rs', 'ReplicaSet')];
+}
+putObj('deployments', 'team-a', {
+  metadata: { name: 'web', uid: 'web-deployment', creationTimestamp: createdAt },
+  spec: { replicas: 3, template: { metadata: { labels: { app: 'web' } }, spec: { containers: [{ name: 'app', image: 'example/web' }] } } },
+  status: { observedGeneration: 1, updatedReplicas: 3, availableReplicas: 1, readyReplicas: 1 }
+});
+for (const [name, replicas] of [['web-old', 0], ['web-current', 3]] as const) {
+  putObj('replicasets', 'team-a', {
+    metadata: { name, uid: name + '-uid', creationTimestamp: createdAt,
+      ownerReferences: [owner('web-deployment', 'web', 'Deployment')],
+      annotations: { 'deployment.kubernetes.io/revision': replicas ? '2' : '1' } },
+    spec: { replicas }, status: { readyReplicas: replicas ? 1 : 0 }
+  });
+}
+for (const [index, reason] of ['CrashLoopBackOff', 'ImagePullBackOff', 'Terminating'].entries()) {
+  const name = 'web-' + index;
+  putObj('pods', 'team-a', {
+    metadata: { name, uid: name + '-uid', creationTimestamp: createdAt,
+      ...(reason === 'Terminating' ? { deletionTimestamp: new Date().toISOString() } : {}),
+      ownerReferences: [owner('web-current-uid', 'web-current', 'ReplicaSet')] },
+    spec: { nodeName: 'worker-1', containers: [{ name: 'app', image: 'example/web' }] },
+    status: { phase: 'Running', podIP: '10.0.1.' + (10 + index), containerStatuses: [
+      { name: 'app', ready: reason === 'Terminating', restartCount: index ? 0 : 3,
+        state: reason === 'Terminating' ? { running: {} } : { waiting: { reason } },
+        ...(index === 0 ? { lastState: { terminated: { reason: 'Error', exitCode: 1 } } } : {}) }
+    ] }
+  });
+  putObj('events', 'team-a', {
+    metadata: { name: name + '-event', uid: name + '-event-uid', creationTimestamp: createdAt },
+    involvedObject: { kind: 'Pod', name, uid: name + '-uid', namespace: 'team-a' },
+    type: 'Warning', reason, message: 'Event for ' + name
+  });
+}
+putObj('horizontalpodautoscalers', 'team-a', {
+  metadata: { name: 'web-hpa', creationTimestamp: createdAt },
+  spec: { scaleTargetRef: { apiVersion: 'apps/v1', kind: 'Deployment', name: 'web' }, minReplicas: 2, maxReplicas: 5,
+    metrics: [{ type: 'Resource', resource: { name: 'cpu', target: { type: 'Utilization', averageUtilization: 80 } } }] },
+  status: { currentReplicas: 3, desiredReplicas: 3, currentMetrics: [
+    { type: 'Resource', resource: { name: 'cpu', current: { averageUtilization: 60 } } }
+  ] }
+});
+putObj('horizontalpodautoscalers', 'team-b', {
+  metadata: { name: 'unavailable-hpa', creationTimestamp: createdAt },
+  spec: { scaleTargetRef: { apiVersion: 'apps/v1', kind: 'Deployment', name: 'missing' }, maxReplicas: 4 },
+  status: { conditions: [{ type: 'AbleToScale', status: 'False', reason: 'FailedGetScale', message: 'The target deployment was not found.' }] }
+});
+
 // Seed cross-namespace events (24 events so the fixed-height panel overflows and scrolls)
 const seedEventNamespaces = ['kube-system', 'platform-system', 'dev', 'team-a', 'team-b'];
 for (let i = 1; i <= 24; i++) {
@@ -319,6 +386,8 @@ const podMetricsSamples: Record<string, { cpu: string; memory: string }> = {
   'platform-system/platform-gateway-1': { cpu: '55m', memory: '92Mi' },
   'platform-system/platform-apiserver-0': { cpu: '70m', memory: '110Mi' },
   'platform-system/platform-controller-0': { cpu: '50m', memory: '84Mi' },
+  'team-a/web-0': { cpu: '30m', memory: '64Mi' },
+  'team-a/web-2': { cpu: '60m', memory: '100Mi' },
   'team-a/frontend-0': { cpu: '80m', memory: '128Mi' },
   'team-b/frontend-0': { cpu: '75m', memory: '120Mi' },
   'dev/frontend-0': { cpu: '90m', memory: '136Mi' },
@@ -350,7 +419,7 @@ function accessibleProjects(user: string) {
 }
 
 const readVerbs = ['get', 'list', 'watch'];
-const devWritable = new Set(['pods', 'deployments', 'widgets', 'catalogreleases']);
+const devWritable = new Set(['pods', 'deployments', 'widgets', 'catalogreleases', 'horizontalpodautoscalers']);
 
 function rules(user: string, namespace?: string) {
   if (user === 'admin') return [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }];
@@ -397,6 +466,7 @@ function target(path: string) {
     const p = collection(r, namespace ?? '');
     if (path !== p && !path.startsWith(p + '/')) continue;
     const [, name, subresource] = path.slice(p.length).split('/');
+    if (r.name === 'namespaces' && subresource) continue;
     return {
       r,
       p,
@@ -407,6 +477,19 @@ function target(path: string) {
       subresource,
     };
   }
+}
+
+function mergePatch(value: any, patch: any): any {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+  const result = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+  for (const [key, change] of Object.entries(patch)) {
+    if (change === null) delete result[key];
+    else Object.defineProperty(result, key, {
+      value: mergePatch(Object.hasOwn(result, key) ? result[key] : undefined, change),
+      writable: true, configurable: true, enumerable: true
+    });
+  }
+  return result;
 }
 
 const attempts = new Map<string, { count: number; since: number }>();
@@ -634,6 +717,12 @@ export const handlers = [
         );
       }
       if (method === 'GET') return existing ? json(existing) : fail(404, 'Not found');
+      if (r.namespaced && !namespace) return fail(405, 'A namespace is required for writes');
+      if (namespace && ['POST', 'PUT'].includes(method)) {
+        if (body.metadata?.namespace && body.metadata.namespace !== namespace) return fail(400, 'Namespace does not match the request URL');
+        if (body.metadata) body.metadata.namespace = namespace;
+      }
+      if (method === 'PUT' && body.metadata?.name !== name) return fail(400, 'Name does not match the request URL');
       if (
         (method === 'POST' && existing) ||
         (method === 'PUT' && existing?.metadata.resourceVersion !== body.metadata?.resourceVersion)
@@ -646,19 +735,18 @@ export const handlers = [
         method === 'DELETE'
           ? existing
           : method === 'PATCH'
-            ? { ...existing, spec: { ...existing.spec, ...body.spec } }
+            ? mergePatch(existing, body)
             : body;
       obj.metadata.resourceVersion = String(++rv);
       if (method === 'DELETE') {
         objects.delete(key);
         if (r.name === 'users' && name) credentials.delete(name);
       } else objects.set(key, obj);
-      watchers.forEach((fn) =>
-        fn(p, {
-          type: method === 'DELETE' ? 'DELETED' : method === 'POST' ? 'ADDED' : 'MODIFIED',
-          object: obj,
-        }),
-      );
+      const event = { type: method === 'DELETE' ? 'DELETED' : method === 'POST' ? 'ADDED' : 'MODIFIED', object: obj };
+      watchers.forEach(fn => {
+        fn(p, event);
+        if (namespace) fn(prefix(r) + '/' + r.name, event);
+      });
       return json(obj, method === 'POST' ? 201 : 200);
     }
     return fail(404, 'Unknown resource');
@@ -676,6 +764,7 @@ export const handlers = [
         client.close(1008);
         return;
       }
+      watchPaths.push(m.path);
       const resource = target(m.path);
       if (!resource || resource.name || !allowed(user, { ...resource, verb: 'watch' })) {
         client.send(
@@ -745,34 +834,35 @@ export const handlers = [
   }),
 ];
 
+interface MockEvent {
+  uid: string; name: string; namespace: string; type?: string; reason?: string; message: string;
+  timestamp?: string; objectKind?: string; objectName?: string;
+  timeField?: 'eventTime' | 'lastTimestamp' | 'firstTimestamp' | 'creationTimestamp' | 'series';
+}
+function addEvent(event: MockEvent) {
+  const timestamp = event.timestamp || new Date().toISOString();
+  const field = event.timeField || 'lastTimestamp';
+  putObj('events', event.namespace, {
+    metadata: { name: event.name, uid: event.uid, ...(field === 'creationTimestamp' ? { creationTimestamp: timestamp } : {}) },
+    ...(field === 'series' ? { series: { count: 1, lastObservedTime: timestamp } }
+      : field !== 'creationTimestamp' ? { [field]: timestamp } : {}),
+    type: event.type || 'Normal',
+    reason: event.reason || 'Updated',
+    message: event.message,
+    count: 1,
+    involvedObject: { kind: event.objectKind || 'Pod', name: event.objectName || 'frontend-0', namespace: event.namespace }
+  });
+}
 export async function start() {
   (window as any).__akumaMock = {
-    addEvent(event: {
-      uid: string;
-      name: string;
-      namespace: string;
-      type?: string;
-      reason?: string;
-      message: string;
-      timestamp?: string;
-      objectKind?: string;
-      objectName?: string;
-    }) {
-      const ts = event.timestamp || new Date().toISOString();
-      putObj('events', event.namespace, {
-        metadata: { name: event.name, uid: event.uid, creationTimestamp: ts },
-        type: event.type || 'Normal',
-        reason: event.reason || 'Updated',
-        message: event.message,
-        count: 1,
-        lastTimestamp: ts,
-        involvedObject: {
-          kind: event.objectKind || 'Pod',
-          name: event.objectName || 'frontend-0',
-          namespace: event.namespace,
-        },
-      });
-    },
+    watchPaths,
+    addEvent,
+    addEvents(events: MockEvent[], replace = false) {
+      if (replace) for (const key of objects.keys()) {
+        if (/^\/api\/v1\/namespaces\/[^/]+\/events\//.test(key)) objects.delete(key);
+      }
+      events.forEach(addEvent);
+    }
   };
   await setupWorker(...handlers).start({ onUnhandledRequest: 'bypass' });
 }

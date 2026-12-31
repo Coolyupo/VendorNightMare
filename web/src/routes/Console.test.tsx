@@ -57,3 +57,16 @@ it('opens Overview at the root scoped strictly to the selected project for non-n
     expect(urls.some(url => /\/namespaces\/(team-b|dev|kube-system|platform-system)\//.test(url))).toBe(false);
   } finally { reset(); }
 });
+
+it('opens the Pods subroute without cluster or discovery requests for alice', async () => {
+  const fetch = setup('/workloads/pods');
+  try {
+    expect(await screen.findByRole('heading', { name: 'Workloads', level: 1 })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Pod table' })).toBeTruthy();
+    expect(screen.queryByLabelText('Scope')).toBeNull();
+    const paths = fetch.mock.calls.map(([url]) => url);
+    expect(paths.some(url => url.endsWith('/namespaces/team-a/pods'))).toBe(true);
+    expect(paths.some(url => /\/(pods|events)$/.test(url) && !url.includes('/namespaces/team-a/'))).toBe(false);
+    expect(paths.some(url => /\/(api|apis)$/.test(url))).toBe(false);
+  } finally { reset(); }
+});
