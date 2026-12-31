@@ -11,7 +11,7 @@
 
 | Task ID | 名稱 | 執行 | Plan | Reviewer | Status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| `task-101` | M3 設計基礎與導覽 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-101` | M3 設計基礎與導覽 | sol | [opus v1](../01-planning/opus-plan-task-101.md) | **neon** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-102` | Overview 與共用的用量、event 呈現 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -28,3 +28,6 @@
 | 日期 | Task | 類型 | 內容 |
 | :-- | :-- | :-- | :-- |
 | 2026-12-31 08:05 | phase-1 | PHASE_SPLIT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0076，done：已完成 phase-1 規格（spec.md）與 9 個循序 task（task-101 至 task-109）切割，完整涵蓋 blueprint 全部 47 項需求與 51 項驗收條件。 |
+| 2026-12-31 08:05 | task-101 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0077，done：依輪替提議指派 task-101 角色：Planner=opus、Implementer=sol、Reviewer=neon。 |
+| 2026-12-31 08:09 | task-101 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0078，done：task-101 plan v1 完成：M3 主題與共用對話框、五項主導覽與帳號選單、模擬模式 dev 帳號、未存偏好預設 Dark（不改 CRD），並同步瀏覽器檢查與 live e2e 腳本 |
+| 2026-12-31 08:10 | task-101 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0079，approve：task-101 計畫 v1 完整對應需求 1–8 與 AC1–AC9，不改動 CRD 而在 profile.rs 處理無物件預設 Dark 兼顧相容性，Target Files 與規劃完全一致且驗收條件可觀察，核可通過。 |
