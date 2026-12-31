@@ -39,10 +39,14 @@ export function Resources({ r, ns }: { r: Resource; ns: string }) {
   const access = (verb: string, name?: string) => ({
     verb, resource: r.name, group: r.group, namespace: r.namespaced ? ns : undefined, name
   });
+  const supportsCreate = r.verbs.includes('create');
+  const supportsGet = r.verbs.includes('get');
+  const supportsUpdate = r.verbs.includes('update');
+  const supportsDelete = r.verbs.includes('delete');
   const rows = q.data?.rows || q.data?.items?.map((o: any) => ({ object: o, cells: [o.metadata.name] })) || [];
   const cols = q.data?.columnDefinitions || [{ name: 'Name' }];
   return <section>
-    <header><h2>{r.kind}</h2><Can access={access('create')}><button onClick={() => edit('')}>Create {r.kind}</button></Can></header>
+    <header><h2>{r.kind}</h2>{supportsCreate && <Can access={access('create')}><button onClick={() => edit('')}>Create {r.kind}</button></Can>}</header>
     {(err || q.error) && <p role="alert">{err || String(q.error)}</p>}
     {q.isLoading ? 'Loading resources…' : <TableScroll label={r.kind + ' table'}><table>
       <thead><tr>{cols.map((c: any) => <th key={c.name}>{c.name}</th>)}<th>Actions</th></tr></thead>
@@ -50,9 +54,9 @@ export function Resources({ r, ns }: { r: Resource; ns: string }) {
         const name = row.object?.metadata?.name || row.cells[0];
         return <tr key={name}>
           {row.cells.map((c: any, i: number) => <td key={i}>{String(c ?? '—')}</td>)}
-          <td><Can access={access('get', name)}><button onClick={() => edit(name)}>YAML</button></Can>
-            <Can access={access('delete', name)}><button onClick={() => setDeleting(name)}>Delete</button></Can>
-            {r.name === 'users' && <Can access={access('update', name)}><button onClick={() => setSecret(name)}>Set password</button></Can>}
+          <td>{supportsGet && <Can access={access('get', name)}><button onClick={() => edit(name)}>YAML</button></Can>}
+            {supportsDelete && <Can access={access('delete', name)}><button onClick={() => setDeleting(name)}>Delete</button></Can>}
+            {r.name === 'users' && supportsUpdate && <Can access={access('update', name)}><button onClick={() => setSecret(name)}>Set password</button></Can>}
           </td>
         </tr>;
       })}</tbody>
@@ -61,7 +65,9 @@ export function Resources({ r, ns }: { r: Resource; ns: string }) {
       await api(path + '/' + segment(deleting), 'DELETE');
       await q.refetch();
     }}><p>Type <strong>{deleting}</strong> to delete this resource.</p></ConfirmDialog>}
-    {editing !== null && <ResourceEditor resource={r} namespace={ns} name={editing || undefined} onClose={() => edit(null)} onSaved={name => {
+    {editing !== null && <ResourceEditor resource={r} namespace={ns} name={editing || undefined}
+      saveAllowed={editing ? (supportsUpdate ? undefined : false) : (supportsCreate ? undefined : false)}
+      onClose={() => edit(null)} onSaved={name => {
       edit(null);
       void refetch();
       if (!editing && r.name === 'users') setSecret(name);

@@ -19,7 +19,7 @@ const user = {
   name: 'users',
   kind: 'User',
   namespaced: false,
-  verbs: ['get', 'list', 'create', 'update']
+  verbs: ['get', 'list', 'create', 'update', 'delete']
 };
 afterEach(() => {
   cleanup();
@@ -134,6 +134,34 @@ it('opens YAML read-only when the resource cannot be updated', async () => {
     return original(input, init);
   });
   fireEvent.click(await screen.findByText('YAML'));
+  await screen.findByLabelText('Resource YAML');
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+it('hides actions unsupported by discovered resource verbs', async () => {
+  identify({ user: { username: 'admin', groups: [] }, csrfToken: 'token' });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('rulesreviews')) return Response.json({
+      status: { resourceRules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }] }
+    });
+    if (url.endsWith('reviews')) return Response.json({ status: { allowed: true } });
+    if (url.endsWith('/openapi/v3')) return Response.json({ paths: {} });
+    const o = { metadata: { name: 'item-1', resourceVersion: '1' }, spec: {} };
+    return Response.json(url.endsWith('/item-1') ? o : { items: [o] });
+  }));
+  const readOnly = {
+    group: 'demo.io',
+    version: 'v1',
+    name: 'widgets',
+    kind: 'Widget',
+    namespaced: true,
+    verbs: ['get', 'list']
+  };
+  render(<QueryClientProvider client={cache}><Resources r={readOnly} ns="team-a" /></QueryClientProvider>);
+  expect(await screen.findByText('item-1')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Create Widget' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'YAML' }));
   await screen.findByLabelText('Resource YAML');
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });

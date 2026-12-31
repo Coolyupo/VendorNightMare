@@ -9,6 +9,8 @@ const resources: Resource[] = [
   ['', 'pods', 'Pod', true],
   ['', 'nodes', 'Node', false],
   ['', 'namespaces', 'Namespace', false],
+  ['', 'services', 'Service', true],
+  ['', 'endpoints', 'Endpoints', true],
   ['autoscaling', 'horizontalpodautoscalers', 'HorizontalPodAutoscaler', true],
   ['', 'events', 'Event', true],
   ['', 'persistentvolumeclaims', 'PersistentVolumeClaim', true],
@@ -20,6 +22,10 @@ const resources: Resource[] = [
   ['apps', 'statefulsets', 'StatefulSet', true],
   ['apps', 'daemonsets', 'DaemonSet', true],
   ['apps', 'replicasets', 'ReplicaSet', true],
+  ['networking.k8s.io', 'ingresses', 'Ingress', true],
+  ['networking.k8s.io', 'networkpolicies', 'NetworkPolicy', true],
+  ['discovery.k8s.io', 'endpointslices', 'EndpointSlice', true],
+  ['storage.k8s.io', 'storageclasses', 'StorageClass', false],
   ['demo.io', 'widgets', 'Widget', true],
   ['tenancy.akuma.io', 'tenants', 'Tenant', false],
   ['iam.akuma.io', 'users', 'User', false],
@@ -302,7 +308,9 @@ for (const ns of teams) {
   });
   const pod = objects.get(collection(resourceByName('pods'), ns) + '/frontend-0');
   pod.metadata.creationTimestamp = createdAt;
+  pod.metadata.labels = { app: 'frontend' };
   pod.metadata.ownerReferences = [owner(uid, 'frontend-rs', 'ReplicaSet')];
+  pod.status.podIP = ns === 'dev' ? '10.0.3.10' : ns === 'team-b' ? '10.0.2.10' : '10.0.1.5';
 }
 putObj('deployments', 'team-a', {
   metadata: { name: 'web', uid: 'web-deployment', creationTimestamp: createdAt },
@@ -321,6 +329,7 @@ for (const [index, reason] of ['CrashLoopBackOff', 'ImagePullBackOff', 'Terminat
   const name = 'web-' + index;
   putObj('pods', 'team-a', {
     metadata: { name, uid: name + '-uid', creationTimestamp: createdAt,
+      labels: { app: 'web' },
       ...(reason === 'Terminating' ? { deletionTimestamp: new Date().toISOString() } : {}),
       ownerReferences: [owner('web-current-uid', 'web-current', 'ReplicaSet')] },
     spec: { nodeName: 'worker-1', containers: [{ name: 'app', image: 'example/web' }] },
@@ -386,6 +395,204 @@ for (const ns of teams) {
     data: { username: btoa('mock-user-' + ns), password: btoa('mock-password-' + ns), 'key.bin': btoa('\x00\x10\x80\xff\xfe') }
   });
 }
+
+// Seed cluster-scoped StorageClass for Explorer SSAR filtering
+putObj('storageclasses', '', {
+  metadata: { name: 'standard', uid: 'sc-standard', creationTimestamp: createdAt },
+  provisioner: 'kubernetes.io/no-provisioner',
+});
+
+// Seed Traffic fixtures for team-a (complete chain, breakpoints, no-Ingress Service, two policies)
+putObj('pods', 'team-a', {
+  metadata: { name: 'unready-0', uid: 'unready-0-uid', creationTimestamp: createdAt, labels: { app: 'unready' } },
+  spec: { nodeName: 'worker-2', containers: [{ name: 'app', image: 'example/unready' }] },
+  status: {
+    phase: 'Running',
+    podIP: '10.0.1.25',
+    conditions: [{ type: 'Ready', status: 'False' }],
+    containerStatuses: [{ name: 'app', ready: false, restartCount: 0, state: { running: {} } }],
+  },
+});
+putObj('ingresses', 'team-a', {
+  metadata: { name: 'web-ingress', uid: 'ing-web-team-a', creationTimestamp: createdAt },
+  spec: {
+    ingressClassName: 'cilium',
+    tls: [{ hosts: ['web.team-a.local'], secretName: 'web-tls' }],
+    rules: [
+      {
+        host: 'web.team-a.local',
+        http: {
+          paths: [
+            {
+              path: '/',
+              pathType: 'Prefix',
+              backend: { service: { name: 'web', port: { number: 80 } } },
+            },
+          ],
+        },
+      },
+    ],
+  },
+  status: { loadBalancer: { ingress: [{ ip: '203.0.113.10' }] } },
+});
+putObj('ingresses', 'team-a', {
+  metadata: { name: 'broken-ingress', uid: 'ing-broken-team-a', creationTimestamp: createdAt },
+  spec: {
+    ingressClassName: 'cilium',
+    rules: [
+      {
+        host: 'broken.team-a.local',
+        http: {
+          paths: [
+            {
+              path: '/missing',
+              pathType: 'Prefix',
+              backend: { service: { name: 'missing-svc', port: { number: 80 } } },
+            },
+            {
+              path: '/bad-port',
+              pathType: 'Prefix',
+              backend: { service: { name: 'web', port: { number: 9090 } } },
+            },
+          ],
+        },
+      },
+    ],
+  },
+});
+putObj('services', 'team-a', {
+  metadata: { name: 'web', uid: 'svc-web-team-a', creationTimestamp: createdAt },
+  spec: {
+    type: 'ClusterIP',
+    clusterIP: '10.96.1.10',
+    selector: { app: 'web' },
+    ports: [{ name: 'http', protocol: 'TCP', port: 80, targetPort: 8080 }],
+  },
+});
+putObj('services', 'team-a', {
+  metadata: { name: 'orphan-svc', uid: 'svc-orphan-team-a', creationTimestamp: createdAt },
+  spec: {
+    type: 'ClusterIP',
+    clusterIP: '10.96.1.20',
+    selector: { app: 'nonexistent' },
+    ports: [{ name: 'http', protocol: 'TCP', port: 80, targetPort: 80 }],
+  },
+});
+putObj('services', 'team-a', {
+  metadata: { name: 'unready-svc', uid: 'svc-unready-team-a', creationTimestamp: createdAt },
+  spec: {
+    type: 'ClusterIP',
+    clusterIP: '10.96.1.30',
+    selector: { app: 'unready' },
+    ports: [{ name: 'http', protocol: 'TCP', port: 80, targetPort: 8080 }],
+  },
+});
+putObj('services', 'team-a', {
+  metadata: { name: 'internal-api', uid: 'svc-internal-team-a', creationTimestamp: createdAt },
+  spec: {
+    type: 'ClusterIP',
+    clusterIP: '10.96.1.40',
+    selector: { app: 'frontend' },
+    ports: [{ name: 'http', protocol: 'TCP', port: 8080, targetPort: 8080 }],
+  },
+});
+putObj('endpointslices', 'team-a', {
+  metadata: {
+    name: 'web-slice',
+    uid: 'eps-web-team-a',
+    creationTimestamp: createdAt,
+    labels: { 'kubernetes.io/service-name': 'web' },
+  },
+  addressType: 'IPv4',
+  ports: [{ name: 'http', protocol: 'TCP', port: 8080 }],
+  endpoints: [
+    { addresses: ['10.0.1.12'], conditions: { ready: true }, targetRef: { kind: 'Pod', name: 'web-2', namespace: 'team-a', uid: 'web-2-uid' } },
+  ],
+});
+putObj('endpointslices', 'team-a', {
+  metadata: {
+    name: 'unready-slice',
+    uid: 'eps-unready-team-a',
+    creationTimestamp: createdAt,
+    labels: { 'kubernetes.io/service-name': 'unready-svc' },
+  },
+  addressType: 'IPv4',
+  ports: [{ name: 'http', protocol: 'TCP', port: 8080 }],
+  endpoints: [
+    { addresses: ['10.0.1.25'], conditions: { ready: false }, targetRef: { kind: 'Pod', name: 'unready-0', namespace: 'team-a', uid: 'unready-0-uid' } },
+  ],
+});
+putObj('endpointslices', 'team-a', {
+  metadata: {
+    name: 'internal-api-slice',
+    uid: 'eps-internal-team-a',
+    creationTimestamp: createdAt,
+    labels: { 'kubernetes.io/service-name': 'internal-api' },
+  },
+  addressType: 'IPv4',
+  ports: [{ name: 'http', protocol: 'TCP', port: 8080 }],
+  endpoints: [
+    { addresses: ['10.0.1.5'], conditions: { ready: true }, targetRef: { kind: 'Pod', name: 'frontend-0', namespace: 'team-a', uid: 'pods-team-a-frontend-0' } },
+  ],
+});
+putObj('networkpolicies', 'team-a', {
+  metadata: { name: 'akuma-tenant-isolation', uid: 'np-iso-team-a', creationTimestamp: createdAt },
+  spec: { podSelector: {}, policyTypes: ['Ingress', 'Egress'] },
+});
+putObj('networkpolicies', 'team-a', {
+  metadata: { name: 'allow-web-ingress', uid: 'np-web-team-a', creationTimestamp: createdAt },
+  spec: { podSelector: { matchLabels: { app: 'web' } }, policyTypes: ['Ingress'] },
+});
+
+// Seed Traffic fixtures for dev (complete chain)
+putObj('ingresses', 'dev', {
+  metadata: { name: 'dev-ingress', uid: 'ing-dev', creationTimestamp: createdAt },
+  spec: {
+    ingressClassName: 'cilium',
+    rules: [
+      {
+        host: 'dev.local',
+        http: {
+          paths: [
+            { path: '/', pathType: 'Prefix', backend: { service: { name: 'frontend', port: { number: 80 } } } },
+          ],
+        },
+      },
+    ],
+  },
+});
+putObj('services', 'dev', {
+  metadata: { name: 'frontend', uid: 'svc-frontend-dev', creationTimestamp: createdAt },
+  spec: {
+    type: 'ClusterIP',
+    clusterIP: '10.96.3.10',
+    selector: { app: 'frontend' },
+    ports: [{ name: 'http', protocol: 'TCP', port: 80, targetPort: 8080 }],
+  },
+});
+putObj('endpointslices', 'dev', {
+  metadata: {
+    name: 'frontend-slice',
+    uid: 'eps-frontend-dev',
+    creationTimestamp: createdAt,
+    labels: { 'kubernetes.io/service-name': 'frontend' },
+  },
+  addressType: 'IPv4',
+  ports: [{ name: 'http', protocol: 'TCP', port: 8080 }],
+  endpoints: [
+    { addresses: ['10.0.3.10'], conditions: { ready: true }, targetRef: { kind: 'Pod', name: 'frontend-0', namespace: 'dev', uid: 'pods-dev-frontend-0' } },
+  ],
+});
+putObj('networkpolicies', 'dev', {
+  metadata: { name: 'akuma-tenant-isolation', uid: 'np-iso-dev', creationTimestamp: createdAt },
+  spec: { podSelector: {}, policyTypes: ['Ingress', 'Egress'] },
+});
+
+// team-b has ONLY the default isolation NetworkPolicy (empty project for Traffic topology)
+putObj('networkpolicies', 'team-b', {
+  metadata: { name: 'akuma-tenant-isolation', uid: 'np-iso-team-b', creationTimestamp: createdAt },
+  spec: { podSelector: {}, policyTypes: ['Ingress', 'Egress'] },
+});
 
 // Seed cross-namespace events (24 events so the fixed-height panel overflows and scrolls)
 const seedEventNamespaces = ['kube-system', 'platform-system', 'dev', 'team-a', 'team-b'];
@@ -460,7 +667,19 @@ function accessibleProjects(user: string) {
 }
 
 const readVerbs = ['get', 'list', 'watch'];
-const devWritable = new Set(['pods', 'deployments', 'widgets', 'catalogreleases', 'horizontalpodautoscalers', 'persistentvolumeclaims', 'configmaps', 'secrets']);
+const devWritable = new Set([
+  'pods',
+  'deployments',
+  'widgets',
+  'catalogreleases',
+  'horizontalpodautoscalers',
+  'persistentvolumeclaims',
+  'configmaps',
+  'secrets',
+  'ingresses',
+  'services',
+  'networkpolicies',
+]);
 
 function rules(user: string, namespace?: string) {
   if (user === 'admin') return [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }];
@@ -664,27 +883,40 @@ export const handlers = [
       if (request.headers.get('accept')?.includes('APIGroupDiscoveryList'))
         return json({
           kind: 'APIGroupDiscoveryList',
-          items: groups.map((group) => ({
-            metadata: { name: group },
-            versions: [
-              {
-                version: resources.find((r) => r.group === group)!.version,
-                resources: resources
-                  .filter((r) => r.group === group)
-                  .map((r) => ({
-                    resource: r.name,
-                    responseKind: { kind: r.kind },
-                    scope: r.namespaced ? 'Namespaced' : 'Cluster',
-                    verbs: r.verbs,
-                  })),
-              },
-            ],
-          })),
+          items: groups.map((group) => {
+            const groupResources = resources
+              .filter((r) => r.group === group)
+              .map((r) => ({
+                resource: r.name,
+                responseKind: { kind: r.kind },
+                scope: r.namespaced ? 'Namespaced' : 'Cluster',
+                verbs: r.verbs,
+              }));
+            const preferredVersion = resources.find((r) => r.group === group)!.version;
+            const versions = [
+              { version: preferredVersion, resources: groupResources },
+              ...(group === 'demo.io'
+                ? [{ version: 'v1beta1', resources: groupResources }]
+                : []),
+            ];
+            return {
+              metadata: { name: group },
+              versions,
+            };
+          }),
         });
       return json({
-        groups: groups.map((g) => ({
-          versions: [{ groupVersion: g + '/' + resources.find((r) => r.group === g)!.version }],
-        })),
+        groups: groups.map((g) => {
+          const preferred = g + '/' + resources.find((r) => r.group === g)!.version;
+          return {
+            name: g,
+            preferredVersion: { groupVersion: preferred },
+            versions: [
+              { groupVersion: preferred },
+              ...(g === 'demo.io' ? [{ groupVersion: 'demo.io/v1beta1' }] : []),
+            ],
+          };
+        }),
         versions: ['v1'],
       });
     }
@@ -780,6 +1012,14 @@ export const handlers = [
       )
         return fail(409, 'Conflict: reload the object before saving');
       if (method !== 'POST' && !existing) return fail(404, 'Not found');
+      if (
+        method === 'DELETE' &&
+        body?.preconditions?.uid &&
+        existing?.metadata?.uid &&
+        existing.metadata.uid !== body.preconditions.uid
+      ) {
+        return fail(409, 'Conflict: resource UID does not match preconditions');
+      }
       if (method === 'POST' && !/^[a-z0-9][-a-z0-9.]*$/.test(body.metadata?.name || ''))
         return fail(422, 'Invalid name');
       const obj =

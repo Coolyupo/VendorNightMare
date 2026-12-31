@@ -1,0 +1,80 @@
+.explorer-search-bar input {
+  flex: 1 1 240px;
+}
+
+.explorer-status,
+.explorer-empty {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.explorer-retry-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.explorer-back {
+  margin-block: 0 12px;
+}
+
+.explorer-back a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 4px;
+  color: var(--md-sys-color-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.explorer-back a:hover {
+  text-decoration: underline;
+}
+
+.explorer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.explorer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 84px;
+  padding: 14px 16px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-medium);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  text-decoration: none;
+}
+
+.explorer-card:hover {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.explorer-card-title {
+  font-size: var(--md-sys-type-body);
+  font-weight: 650;
+  color: var(--md-sys-color-on-surface);
+}
+
+.explorer-card-meta {
+  font-size: var(--md-sys-type-label);
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.explorer-card-scope {
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--md-sys-color-primary);
+}

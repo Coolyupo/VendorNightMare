@@ -13,9 +13,19 @@ export function prefix(r: Resource) {
 export function collection(r: Resource, ns: string) {
   return prefix(r) + (r.namespaced ? '/namespaces/' + segment(ns) : '') + '/' + segment(r.name);
 }
+
+function addPreferred(seen: Set<string>, out: Resource[], candidate: Resource) {
+  if (!candidate.name || candidate.name.includes('/') || !candidate.verbs.includes('list')) return;
+  const key = `${candidate.group}/${candidate.name}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  out.push(candidate);
+}
+
 export async function discover() {
-  const resources: Resource[] = [],
-    errors: string[] = [];
+  const resources: Resource[] = [];
+  const seen = new Set<string>();
+  const errors: string[] = [];
   for (const root of ['/api', '/apis']) {
     try {
       let doc;
@@ -29,25 +39,45 @@ export async function discover() {
         }).status !== 406) throw e;
       }
       if (doc?.kind === 'APIGroupDiscoveryList') {
-        for (const g of doc.items) for (const v of g.versions) for (const r of v.resources || []) resources.push({
-          group: g.metadata.name || '',
-          version: v.version,
-          name: r.resource,
-          kind: r.responseKind?.kind || r.resource,
-          namespaced: r.scope === 'Namespaced',
-          verbs: r.verbs || []
-        });
+        for (const g of doc.items || []) {
+          const groupName = g.metadata?.name || '';
+          for (const v of g.versions || []) {
+            for (const r of v.resources || []) {
+              addPreferred(seen, resources, {
+                group: groupName,
+                version: v.version,
+                name: r.resource,
+                kind: r.responseKind?.kind || r.resource,
+                namespaced: r.scope === 'Namespaced',
+                verbs: r.verbs || []
+              });
+            }
+          }
+        }
         continue;
       }
-      const versions: string[] = root === '/api' ? ['v1'] : (await api('/apis')).groups.flatMap((g: any) => g.versions.map((v: any) => v.groupVersion));
+      const versions: string[] = root === '/api'
+        ? ['v1']
+        : ((await api('/apis')).groups || []).flatMap((g: any) => {
+            const ordered: string[] = [];
+            const preferred = g.preferredVersion?.groupVersion;
+            if (preferred) ordered.push(preferred);
+            for (const v of g.versions || []) {
+              if (v.groupVersion && !ordered.includes(v.groupVersion)) ordered.push(v.groupVersion);
+            }
+            return ordered;
+          });
       for (const gv of versions) {
         try {
           const d = await api(root + '/' + gv);
-          for (const r of d.resources) resources.push({
-            ...r,
-            group: gv.includes('/') ? gv.split('/')[0] : '',
-            version: gv.split('/').pop()!
-          });
+          for (const r of d.resources || []) {
+            addPreferred(seen, resources, {
+              ...r,
+              verbs: r.verbs || [],
+              group: gv.includes('/') ? gv.split('/')[0] : '',
+              version: gv.split('/').pop()!
+            });
+          }
         } catch {
           errors.push(gv);
         }
@@ -57,7 +87,7 @@ export async function discover() {
     }
   }
   return {
-    resources: resources.filter(r => !r.name.includes('/') && r.verbs.includes('list')),
+    resources,
     errors
   };
 }

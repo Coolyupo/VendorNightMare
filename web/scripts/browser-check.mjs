@@ -215,10 +215,32 @@ async function appearance(page, origin, width) {
         await page.getByText('coredns', { exact: true }).waitFor();
         await page.getByRole('region', { name: 'Cluster events list' }).waitFor();
       }
-      if (name === 'Explorer') await page.getByRole('table').waitFor();
+      if (name === 'Traffic') {
+        await page.getByRole('region', { name: 'Traffic flow graph' }).waitFor();
+        await page.getByRole('button', { name: /Service web/ }).waitFor();
+      }
+      if (name === 'Explorer') {
+        await page.getByLabel('Search resources', { exact: true }).waitFor();
+        await page.getByRole('link', { name: /Widget/ }).waitFor();
+      }
       if (name === 'Workloads') await page.getByRole('region', { name: 'Deployments table' }).waitFor();
       if (name === 'Catalog') await page.getByText('Demo', { exact: true }).waitFor();
       await snap(theme, name);
+      if (name === 'Traffic') {
+        await page.getByRole('button', { name: /Service web/ }).click();
+        await page.getByRole('region', { name: 'Selected node summary' }).waitFor();
+        await snap(theme, 'Traffic selected');
+        await page.keyboard.press('Escape');
+        await page.getByRole('region', { name: 'Selected node summary' }).waitFor({ state: 'detached' });
+        const trafficTab = label => page.getByRole('navigation', { name: 'Traffic sections' }).getByRole('link', { name: label, exact: true });
+        for (const label of ['Ingresses', 'Services', 'Endpoints', 'Network Policies']) {
+          await trafficTab(label).click();
+          await page.getByRole('region', { name: label + ' table' }).waitFor();
+          await noPageOverflow(page, `${width}-${theme}-traffic-${label.toLowerCase().replaceAll(' ', '-')}`);
+          await contrast(page, `${width}-${theme}-traffic-${label.toLowerCase().replaceAll(' ', '-')}`);
+        }
+        await trafficTab('Topology').click();
+      }
       if (name === 'Workloads') {
         const tab = label => page.getByRole('navigation', { name: 'Workload types' }).getByRole('link', { name: label, exact: true });
         const deployment = page.getByRole('region', { name: 'Deployments table' });
@@ -268,10 +290,12 @@ async function appearance(page, origin, width) {
     assert.deepEqual(await page.getByRole('menuitem').allTextContents(), adminItems);
     await snap(theme, 'Account menu');
     await page.keyboard.press('Escape');
-    await page.getByLabel('Resource', { exact: true }).selectOption('demo.io/v1/widgets');
+    await page.getByRole('link', { name: /Widget/ }).click();
     await page.getByRole('row').filter({ hasText: 'sample' }).getByRole('button', { name: 'Delete' }).click();
     await snap(theme, 'Delete dialog');
     await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: '← Back to Explorer', exact: true }).click();
+    await page.getByLabel('Search resources', { exact: true }).waitFor();
   }
 
   if (width === 1440) {
@@ -430,9 +454,13 @@ async function resourceWorkflow(page, origin) {
   await page.getByLabel('Theme', { exact: true }).selectOption('system');
   await themeIs(page, 'light');
   await link('Explorer').click();
-  await page.getByLabel('Resource', {
-    exact: true
-  }).selectOption('demo.io/v1/widgets');
+  const explorerSearch = page.getByLabel('Search resources', { exact: true });
+  await explorerSearch.waitFor();
+  await explorerSearch.fill('widget');
+  const matchingLinks = page.locator('.explorer-grid a');
+  await matchingLinks.first().waitFor();
+  assert.equal(await matchingLinks.count(), 1);
+  await matchingLinks.first().click();
   await button('Create Widget').click();
   const setYaml = async text => {
     await page.locator('.monaco-editor .view-lines').click();
@@ -498,7 +526,13 @@ async function resourceWorkflow(page, origin) {
   await row.waitFor({
     state: 'detached'
   });
-  console.log('PASS discovered Widget CRUD');
+  await page.getByRole('link', { name: '← Back to Explorer', exact: true }).click();
+  assert.equal(await page.getByLabel('Search resources', { exact: true }).inputValue(), 'widget');
+  await byName(page, 'button', 'Clear').click();
+  for (const excluded of ['Pod', 'Deployment', 'Service', 'Ingress', 'EndpointSlice', 'NetworkPolicy', 'Secret']) {
+    assert.equal(await page.locator('.explorer-card-title', { hasText: new RegExp(`^${excluded}$`) }).count(), 0);
+  }
+  console.log('PASS discovered Widget CRUD and Explorer search/exclusion/dedup');
   await link('Workloads').click();
   const deployments = page.getByRole('region', { name: 'Deployments table' });
   const teamAFrontend = deployments.getByRole('row').filter({ hasText: 'frontend' }).filter({ hasText: 'team-a' });
@@ -853,9 +887,12 @@ async function storageWorkflow(page, origin) {
     }
   }
   await selectPage(page, 'Explorer');
-  const options = page.getByLabel('Resource', { exact: true }).locator('option');
-  await options.filter({ hasText: /^widgets/ }).waitFor({ state: 'attached' });
-  assert.equal(await options.filter({ hasText: /^secrets/ }).count(), 0);
+  await page.getByRole('link', { name: /Widget/ }).waitFor();
+  assert.equal(await page.locator('.explorer-card-title', { hasText: /^Secret$/ }).count(), 0);
+  const secretsBeforeDirect = reads(/^\/api\/.*\/secrets/).length;
+  await page.goto(origin + '/explorer/core/secrets');
+  await page.getByText(/not available in Explorer/).waitFor();
+  assert.equal(reads(/^\/api\/.*\/secrets/).length, secretsBeforeDirect);
   await signOut(page, 'admin');
 
   await login(page, 'dev');
@@ -903,6 +940,143 @@ async function storageWorkflow(page, origin) {
   console.log('PASS storage and configuration tabs, links, CRUD, Secret disclosure, and dev and alice isolation');
 }
 
+async function trafficWorkflow(page, origin) {
+  const trafficTab = label => page.getByRole('navigation', { name: 'Traffic sections' }).getByRole('link', { name: label, exact: true });
+  const table = label => page.getByRole('region', { name: label + ' table' });
+  const waitForWrite = (method, path) => page.waitForResponse(response =>
+    response.request().method() === method && new URL(response.url()).pathname.endsWith(path));
+
+  await login(page, 'admin');
+  await selectPage(page, 'Traffic');
+  const graph = page.getByRole('region', { name: 'Traffic flow graph' });
+  await graph.waitFor();
+
+  // AC23: verify flow edges physically attach to source & target node rectangles
+  const edgeChecks = await graph.evaluate(region => {
+    const canvas = region.querySelector('.traffic-canvas');
+    const cRect = canvas.getBoundingClientRect();
+    const paths = [...region.querySelectorAll('svg.traffic-edges path[data-from][data-to]')];
+    return paths.map(p => {
+      const from = canvas.querySelector(`[data-node-id="${p.dataset.from}"]`).getBoundingClientRect();
+      const to = canvas.querySelector(`[data-node-id="${p.dataset.to}"]`).getBoundingClientRect();
+      const x1 = Number(p.dataset.x1), y1 = Number(p.dataset.y1);
+      const x2 = Number(p.dataset.x2), y2 = Number(p.dataset.y2);
+      return {
+        id: p.dataset.edgeId,
+        dx1: Math.abs(x1 - Math.round(from.right - cRect.left)),
+        dy1: Math.abs(y1 - Math.round(from.top + from.height / 2 - cRect.top)),
+        dx2: Math.abs(x2 - Math.round(to.left - cRect.left)),
+        dy2: Math.abs(y2 - Math.round(to.top + to.height / 2 - cRect.top)),
+      };
+    });
+  });
+  assert.ok(edgeChecks.length >= 4, 'Expected flow edges in team-a topology');
+  for (const e of edgeChecks) {
+    assert.ok(e.dx1 <= 3 && e.dy1 <= 3 && e.dx2 <= 3 && e.dy2 <= 3, `Edge ${e.id} disconnected: ${JSON.stringify(e)}`);
+  }
+
+  // AC24: breakpoints & no-Ingress Service in team-a
+  await graph.getByRole('button', { name: /Service missing-svc.*Missing Service/ }).waitFor();
+  await graph.getByRole('button', { name: /Ingress broken-ingress.*Missing port/ }).waitFor();
+  await graph.getByRole('button', { name: /Service orphan-svc.*No matching Pods/ }).waitFor();
+  await graph.getByRole('button', { name: /Service unready-svc.*No ready endpoints/ }).waitFor();
+  await graph.getByRole('button', { name: /Service internal-api/ }).waitFor();
+
+  // AC23: select Service web -> highlight chain, dim unrelated without opacity, open YAML, Esc closes dialog before clearing selection
+  const webSvc = graph.getByRole('button', { name: /Service web/ });
+  const internalSvc = graph.getByRole('button', { name: /Service internal-api/ });
+  await webSvc.click();
+  assert.equal(await webSvc.getAttribute('aria-pressed'), 'true');
+  assert.equal(await internalSvc.getAttribute('data-state'), 'dimmed');
+  assert.equal(await internalSvc.evaluate(el => Number(getComputedStyle(el).opacity)), 1);
+  const summary = page.getByRole('region', { name: 'Selected node summary' });
+  await summary.getByRole('button', { name: 'YAML', exact: true }).click();
+  const yamlDialog = page.getByRole('dialog', { name: 'web', exact: true });
+  await yamlDialog.waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await webSvc.getAttribute('aria-pressed'), 'true');
+  await yamlDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await yamlDialog.waitFor({ state: 'detached' });
+  await summary.getByRole('button', { name: 'Delete', exact: true }).click();
+  const dismissibleDialog = page.getByRole('dialog', { name: 'Delete web', exact: true });
+  await dismissibleDialog.waitFor();
+  await page.keyboard.press('Escape');
+  await dismissibleDialog.waitFor({ state: 'detached' });
+  assert.equal(await webSvc.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await webSvc.getAttribute('aria-pressed'), 'false');
+
+  // AC24: empty project team-b (only akuma-tenant-isolation NetworkPolicy)
+  await page.getByLabel('Project', { exact: true }).selectOption('team-b');
+  await page.getByText('No Ingresses, Services, or Endpoints are configured in team-b.', { exact: true }).waitFor();
+  await page.getByRole('link', { name: 'View Network Policies', exact: true }).click();
+  await table('Network Policies').getByRole('rowheader', { name: 'akuma-tenant-isolation', exact: true }).waitFor();
+
+  // AC22: browse all 4 resource tabs & CRUD a Service as admin in team-a
+  await page.getByLabel('Project', { exact: true }).selectOption('team-a');
+  await trafficTab('Ingresses').click();
+  await table('Ingresses').getByRole('rowheader', { name: 'web-ingress', exact: true }).waitFor();
+  await trafficTab('Endpoints').click();
+  await table('Endpoints').getByRole('rowheader', { name: 'web-slice', exact: true }).waitFor();
+  await trafficTab('Services').click();
+  await table('Services').getByRole('rowheader', { name: 'web', exact: true }).waitFor();
+
+  await byName(page, 'button', 'Create Service').click();
+  const svcBody = {
+    apiVersion: 'v1',
+    kind: 'Service',
+    metadata: { name: 'browser-svc', namespace: 'team-a' },
+    spec: { type: 'ClusterIP', ports: [{ port: 80, targetPort: 8080 }] },
+  };
+  await setYaml(page, JSON.stringify(svcBody));
+  const createdResp = waitForWrite('POST', '/api/v1/namespaces/team-a/services');
+  await byName(page, 'button', 'Save').click();
+  const savedSvc = await (await createdResp).json();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+  const svcRow = table('Services').getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'browser-svc', exact: true }) });
+  await svcRow.waitFor();
+  await svcRow.getByRole('button', { name: 'YAML', exact: true }).click();
+  await setYaml(page, JSON.stringify({ ...savedSvc, metadata: { ...savedSvc.metadata, labels: { checked: 'yes' } } }));
+  const updatedResp = waitForWrite('PUT', '/api/v1/namespaces/team-a/services/browser-svc');
+  await byName(page, 'button', 'Save').click();
+  assert.equal((await (await updatedResp).json()).metadata.labels.checked, 'yes');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+  await svcRow.getByRole('button', { name: 'Delete', exact: true }).click();
+  const delDialog = page.getByRole('dialog', { name: 'Delete browser-svc', exact: true });
+  await delDialog.getByLabel('Resource name').fill('browser-svc');
+  const deletedResp = waitForWrite('DELETE', '/api/v1/namespaces/team-a/services/browser-svc');
+  await delDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  assert.ok((await deletedResp).ok());
+  await svcRow.waitFor({ state: 'detached' });
+  await signOut(page, 'admin');
+
+  // AC22: alice has read-only access (no Create/Delete buttons)
+  await login(page, 'alice');
+  await selectPage(page, 'Traffic');
+  await trafficTab('Services').click();
+  await table('Services').getByRole('rowheader', { name: 'web', exact: true }).waitFor();
+  assert.equal(await byName(page, 'button', 'Create Service').count(), 0);
+  assert.equal(await table('Services').getByRole('button', { name: 'Delete', exact: true }).count(), 0);
+  await signOut(page, 'alice');
+
+  // dev isolation on Traffic & Explorer cluster-scoped hiding
+  await login(page, 'dev');
+  const devPaths = [];
+  page.on('request', req => {
+    if (req.method() === 'GET') devPaths.push(new URL(req.url()).pathname);
+  });
+  await selectPage(page, 'Traffic');
+  await page.getByRole('button', { name: /Service frontend/ }).waitFor();
+  assert.ok(devPaths.filter(p => p.includes('/namespaces/')).every(p => p.includes('/namespaces/dev/')), devPaths.join('\n'));
+  await selectPage(page, 'Explorer');
+  await page.getByRole('link', { name: /Widget/ }).waitFor();
+  assert.equal(await page.getByRole('link', { name: /StorageClass/ }).count(), 0);
+  assert.equal(await page.getByRole('link', { name: /Node/ }).count(), 0);
+  console.log('PASS Traffic topology, breakpoints, Service CRUD, alice read-only, dev isolation, and Explorer cluster hiding');
+}
+
 await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
 let browser;
 try {
@@ -917,7 +1091,8 @@ try {
     openScenario(browser, origin, 390, (page, origin) => appearance(page, origin, 390)),
     openScenario(browser, origin, 1440, resourceWorkflow),
     openScenario(browser, origin, 1440, workloadWorkflow),
-    openScenario(browser, origin, 1440, storageWorkflow)
+    openScenario(browser, origin, 1440, storageWorkflow),
+    openScenario(browser, origin, 1440, trafficWorkflow)
   ]);
   const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
   if (nativeDialogs.length) errors.push(new Error('Native dialogs: ' + nativeDialogs.join(', ')));

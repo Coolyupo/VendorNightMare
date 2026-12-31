@@ -35,11 +35,18 @@ export function ResourceEditor({ resource, namespace, name, onClose, onSaved, sa
   // Freeze the initial text for this editor instance even if another query changes the cache.
   const [initialObject, setInitialObject] = useState<string>();
   if (name && object.data !== undefined && initialObject === undefined) setInitialObject(object.data);
+  const endpointSlice = resource.group === 'discovery.k8s.io' && resource.name === 'endpointslices';
   const initial = name ? initialObject : stringifyObject({
     apiVersion: [resource.group, resource.version].filter(Boolean).join('/'),
     kind: resource.kind,
     metadata: { name: '', ...(resource.namespaced ? { namespace } : {}) },
-    ...(secret ? { type: 'Opaque', data: {} } : !resource.group && resource.name === 'configmaps' ? { data: {} } : { spec: {} })
+    ...(secret
+      ? { type: 'Opaque', data: {} }
+      : !resource.group && resource.name === 'configmaps'
+        ? { data: {} }
+        : endpointSlice
+          ? { addressType: 'IPv4', endpoints: [], ports: [] }
+          : { spec: {} })
   });
   const openapi = useQuery({
     queryKey: ['schema', resource.group, resource.version],

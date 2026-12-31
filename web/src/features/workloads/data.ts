@@ -23,6 +23,7 @@ export interface ObjectMeta {
   creationTimestamp?: string;
   deletionTimestamp?: string;
   generation?: number;
+  labels?: Record<string, string>;
   annotations?: Record<string, string>;
   ownerReferences?: { uid: string; controller?: boolean }[];
 }

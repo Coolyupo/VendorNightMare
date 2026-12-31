@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { session, identify, api, projects, preference, me, password } from '../api/client';
 import { discover } from '../api/discovery';
 import { Workloads } from '../features/workloads/Workloads';
+import { Traffic } from '../features/traffic/Traffic';
+import { Explorer } from '../features/explorer/Explorer';
 import { Resources } from '../features/Resources';
 import { Catalog } from '../features/catalog/Catalog';
 import { Overview } from '../features/overview/Overview';
@@ -58,9 +60,11 @@ function Login({ loading }: { loading: boolean }) {
 function Workspace({ username }: { username: string }) {
   const pathname = useRouterState({ select: s => s.location.pathname });
   const page = pathname === '/' ? 'Overview'
-    : /^\/workloads(?:\/|$)/.test(pathname) ? 'Workloads' : [...pages, ...adminPages, 'Settings'].find(p => route(p) === pathname) ?? 'Unknown page';
+    : /^\/workloads(?:\/|$)/.test(pathname) ? 'Workloads'
+    : /^\/traffic(?:\/|$)/.test(pathname) ? 'Traffic'
+    : /^\/explorer(?:\/|$)/.test(pathname) ? 'Explorer'
+    : [...pages, ...adminPages, 'Settings'].find(p => route(p) === pathname) ?? 'Unknown page';
   const [ns, choose] = useState('');
-  const [selected, select] = useState('');
   const [err, error] = useState('');
   const [notice, setNotice] = useState('');
   const list = useQuery({
@@ -85,14 +89,12 @@ function Workspace({ username }: { username: string }) {
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refreshProjects]);
-  const options = (discovery.data?.resources || []).filter(r => {
-    // Secrets have their own page. A generic list or watch here would return their values.
-    if (page === 'Explorer') return r.group !== '' || r.name !== 'secrets';
-    return adminPages.includes(page) && r.name === page.toLowerCase()
-      && r.group === (page === 'Tenants' ? 'tenancy.akuma.io' : 'iam.akuma.io');
-  });
-  const id = (r: typeof options[number]) => [r.group, r.version, r.name].join('/');
-  const resource = options.find(r => id(r) === selected) || options[0];
+  const adminResource = adminPages.includes(page)
+    ? (discovery.data?.resources || []).find(r =>
+        r.name === page.toLowerCase()
+        && r.group === (page === 'Tenants' ? 'tenancy.akuma.io' : 'iam.akuma.io')
+      )
+    : undefined;
   const workspaceError = err || list.error || (needsDiscovery && discovery.error) || profile.error;
 
   async function act(fn: () => Promise<unknown>) {
@@ -109,7 +111,8 @@ function Workspace({ username }: { username: string }) {
     if (adminPage && !admin) return <section>Access denied</section>;
     if (page === 'Workloads') return <Workloads namespace={namespace} projects={names} pathname={pathname} />;
     if (page === 'Overview') return <Overview namespace={namespace} username={username} />;
-    if (page === 'Traffic') return <section><p>Traffic visualization is not available yet.</p></section>;
+    if (page === 'Traffic') return <Traffic namespace={namespace} pathname={pathname} />;
+    if (page === 'Explorer') return <Explorer resources={discovery.data?.resources || []} isLoading={discovery.isLoading} namespace={namespace} pathname={pathname} />;
     if (page === 'Catalog') return <Catalog key={namespace} ns={namespace || ''} />;
     if (page === 'Settings') return <section>
       <h2>Preferences</h2>
@@ -140,17 +143,9 @@ function Workspace({ username }: { username: string }) {
       </form>
       {notice && <p role="status">{notice}</p>}
     </section>;
-    return <>
-      {options.length > 1 && <div className="field">
-        <label htmlFor="resource-select">Resource</label>
-        <select id="resource-select" value={resource && id(resource)} onChange={e => select(e.target.value)}>
-          {options.map(r => <option key={id(r)} value={id(r)}>{r.name}{r.group && '.' + r.group} · {r.version}</option>)}
-        </select>
-      </div>}
-      {resource && (!resource.namespaced || namespace)
-        ? <Resources key={[page, id(resource), namespace].join(':')} r={resource} ns={namespace || ''} />
-        : <section>{discovery.isLoading ? 'Discovering resources…' : 'No resources available'}</section>}
-    </>;
+    return adminResource
+      ? <Resources key={[page, adminResource.group, adminResource.version, adminResource.name].join(':')} r={adminResource} ns="" />
+      : <section>{discovery.isLoading ? 'Discovering resources…' : 'No resources available'}</section>;
   }
 
   return <div className="shell">

@@ -70,3 +70,24 @@ it('opens the Pods subroute without cluster or discovery requests for alice', as
     expect(paths.some(url => /\/(api|apis)$/.test(url))).toBe(false);
   } finally { reset(); }
 });
+
+it('opens Traffic subroutes scoped to the selected project without discovery requests', async () => {
+  const fetch = setup('/traffic/services');
+  try {
+    expect(await screen.findByRole('heading', { name: 'Traffic', level: 1 })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Services table' })).toBeTruthy();
+    const paths = fetch.mock.calls.map(([url]) => String(url));
+    expect(paths.some(url => url.endsWith('/namespaces/team-a/services'))).toBe(true);
+    expect(paths.some(url => /\/(api|apis)$/.test(url))).toBe(false);
+    expect(paths.some(url => /\/namespaces\/(team-b|dev)\//.test(url))).toBe(false);
+  } finally { reset(); }
+});
+
+it('blocks excluded Secret direct Explorer URLs without requesting secrets', async () => {
+  const fetch = setup('/explorer/core/secrets');
+  try {
+    expect(await screen.findByRole('heading', { name: 'Explorer', level: 1 })).toBeTruthy();
+    expect(await screen.findByText(/not available in Explorer/)).toBeTruthy();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/secrets'))).toBe(false);
+  } finally { reset(); }
+});

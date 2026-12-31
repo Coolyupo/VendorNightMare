@@ -15,7 +15,7 @@
 | `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** [審查通過](../02-peer-review/opus-review-task-102.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | sol | [opus v1](../01-planning/opus-plan-task-103.md) | **neon** [審查通過](../02-peer-review/neon-review-task-103.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | opus | [sol v1](../01-planning/sol-plan-task-104.md) | **neon** [審查通過](../02-peer-review/neon-review-task-104.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-105` | Traffic 資源、流向圖與 Explorer 整理 | neon | [opus v1](../01-planning/opus-plan-task-105.md) | **sol** [審查通過](../02-peer-review/sol-review-task-105-round-3.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
 | `task-106` | Traffic 路徑模擬 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-107` | Catalog 後端同步與資料 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-108` | Catalog 介面與來源管理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -59,3 +59,11 @@
 | 2026-12-31 09:44 | task-105 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0105，done：依輪替提議指派 task-105 角色：Planner=opus、Implementer=neon、Reviewer=sol。 |
 | 2026-12-31 09:48 | task-105 | PLAN | **Planner：opus（claude-opus-5-6）**，run 0106，done：task-105 plan v1 完成：Traffic 四類資源與流向圖、斷點判定、供 task-106 疊加路徑的圖形介面，以及可搜尋分組的 Explorer；僅改前端 |
 | 2026-12-31 09:48 | task-105 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0107，approve：task-105 計畫 v1 完整涵蓋需求 22–24、28 與 AC22–24、AC28，妥善處理租戶預設 NetworkPolicy 下的空狀態判定、有向祖先／後代高亮、無 opacity 淡化維持對比、Explorer 按群組加名稱排除與偏好版本去重，並預留 TrafficGraph／topology 契約供 task-106 疊加模擬路徑，23 個 Target Files 完全一致且驗收條件可觀察，核可通過。 |
+| 2026-12-31 10:00 | task-105 | IMPLEMENT | **Implementer：neon（gemini-4-neon-high）**，run 0108，done：完成 task-105 Traffic 四類資源、流向圖與分組可搜尋 Explorer 實作與驗證（lint/typecheck/113 tests/build/browser-check 全過） |
+| 2026-12-31 10:02 | task-105 | CODE_REVIEW | **Reviewer：sol（gpt-6.2-sol）**，run 0109，reject：1 項 Major：EndpointSlice 參照未依 namespace 與 UID 核對 Pod，會顯示錯誤的拓撲與 NetworkPolicy，且可能操作同名的另一個 Pod。 |
+| 2026-12-31 10:06 | task-105 | IMPLEMENT | **Implementer：neon（gemini-4-neon-high）**，run 0110，done：修正 EndpointSlice Pod namespace 與 UID 核對、停用未核對 Pod 操作並補上回歸測試（23 檔 115 測試與 browser-check 全過） |
+| 2026-12-31 10:08 | task-105 | CODE_REVIEW | **Reviewer：sol（gpt-6.2-sol）**，run 0111，reject：1 項 Major：拓撲摘要刪除 Pod 時未傳原 UID 前置條件，已重現同名 Pod 在確認期間重建後仍收到無條件 DELETE。 |
+| 2026-12-31 10:10 | task-105 | IMPLEMENT | **Implementer：neon（gemini-4-neon-high）**，run 0112，done：拓撲摘要刪除 Pod 鎖定原 UID 並送出 DeleteOptions preconditions.uid，補上同名替換回歸測試（23 檔 116 測試與 browser-check 全過） |
+| 2026-12-31 10:11 | task-105 | CODE_REVIEW | **Reviewer：sol（gpt-6.2-sol）**，run 0113，approve：Pod 刪除已以原 UID 為前置條件，回歸測試確認同名替代 Pod 保留；116 項測試與模擬瀏覽器驗證全數通過，無未解 Major。 |
+| 2026-12-31 10:12 | task-105 | HANDOFF | **Implementer：neon（gemini-4-neon-high）**，run 0114，done：完成 task-105 驗收卡 v3 與 walkthrough 交接文件（未改動產品檔案） |
+| 2026-12-31 10:15 | task-105 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0115，approve：task-105 驗收卡 v3 全部 5 條實測通過（Traffic 四類資源與 Service CRUD 及 alice 唯讀、流向圖高亮／無 opacity 淡化／YAML／Esc 與 Pod UID 刪除前置條件、四類斷點與 team-b 空狀態、Explorer 分組搜尋排除去重與 dev 隔離及 Widget CRUD、全站品質與 1440px/390px 截圖），已記錄驗收證據並將任務檔設為 CLOSED。 |
