@@ -12,7 +12,7 @@
 | Task ID | 名稱 | 執行 | Plan | Reviewer | Status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | `task-101` | M3 設計基礎與導覽 | sol | [opus v1](../01-planning/opus-plan-task-101.md) | **neon** [審查通過](../02-peer-review/neon-review-task-101.md) | [x] APPROVED · [x] REVIEWED · [x] USER VERIFIED · **DONE** |
-| `task-102` | Overview 與共用的用量、event 呈現 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
+| `task-102` | Overview 與共用的用量、event 呈現 | neon | [sol v1](../01-planning/sol-plan-task-102.md) | **opus** | [x] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-103` | Workloads 的視野切換與 Deployments、Pods、Autoscaling | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-104` | Workloads 的儲存與設定（PVC、PV、ConfigMap、Secret） | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
 | `task-105` | Traffic 資源、流向圖與 Explorer 整理 | 待指派 | — | 待指派 | [ ] APPROVED · [ ] REVIEWED · [ ] USER VERIFIED |
@@ -35,3 +35,6 @@
 | 2026-12-31 08:26 | task-101 | CODE_REVIEW | **Reviewer：neon（gemini-4-neon-high）**，run 0081，approve：task-101 符合 AC1-AC9 與 M3 導覽契約，全套前端、Rust、離線 E2E、CRD 與截圖驗證通過，無 Major 問題，APPROVED |
 | 2026-12-31 08:27 | task-101 | HANDOFF | **Implementer：sol（gpt-6.2-sol）**，run 0082，done：已交付 task-101 驗收卡 v1 與 walkthrough，包含五項可觀察的驗收步驟、模擬環境操作與離線驗證指令，供 Owner 執行 ACCEPT。 |
 | 2026-12-31 08:32 | task-101 | ACCEPT | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0083，approve：task-101 驗收卡 v1 全部 5 條實測通過（主題偏好、導覽與 dev 隔離、鍵盤操作與 Esc 還焦、刪除確認對話框、前端/Rust/離線 E2E/CRD/相依與 1440px/390px 截圖檢視），已記錄驗收證據並將任務檔設為 CLOSED。 |
+| 2026-12-31 08:33 | task-102 | ASSIGN | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0084，done：依輪替提議指派 task-102 角色：Planner=sol、Implementer=neon、Reviewer=opus。 |
+| 2026-12-31 08:36 | task-102 | PLAN | **Planner：sol（gpt-6.2-sol）**，run 0085，done：task-102 計畫 v1 完成，涵蓋 Overview 權限分流、服務健康與容量、可替換 MetricsProvider、共用事件面板及離線驗收。 |
+| 2026-12-31 08:37 | task-102 | PLAN_REVIEW | Owner 模型 neon（gemini-4-neon-high）（受使用者委任），run 0086，approve：task-102 計畫 v1 完整涵蓋需求 9–16、共用 EventsPanel 與 MetricsProvider 契約及 AC10–AC16，嚴格以 Node SSAR 分流避免權限洩漏與錯誤，15 個 Target Files 與計畫完全一致且驗收條件可觀察，核可通過。 |
